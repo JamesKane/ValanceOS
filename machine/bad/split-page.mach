@@ -1,0 +1,22 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  supply always power root
+  supply a power by srv through ctl
+  instance ctl {
+    regs 0x1000000 0x1000
+    needs always
+    domain srv
+  }
+  # expect: is split across domains
+  instance p {
+    regs 0x4000000 0x100
+    domain one
+  }
+  instance q {
+    regs 0x4000400 0x100
+    domain two # @bad
+    domain one # @ok
+  }
+}

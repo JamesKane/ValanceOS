@@ -1,0 +1,28 @@
+--  Applied by the build to every driver unit, as Rust's forbid(unsafe_code).
+--
+--  Two kinds, because the trusted model must use System. No_Dependence is
+--  partition-wide, so as a hard restriction the binder refuses to link a
+--  driver with the model, and as a warning it does nothing at all, so
+--  System itself stays visible and what can be done with it is banned
+--  instead. Bans the model needs for itself are Restriction_Warnings, made
+--  errors by -gnatwe. The rest are hard, and include the pragma that would
+--  silence the warnings. This is a blocklist: see attacks.sh.
+pragma Ada_2022;
+pragma Restrictions (No_Use_Of_Pragma => Warnings);
+pragma Restrictions (No_Use_Of_Pragma => Suppress);
+pragma Restrictions (No_Use_Of_Pragma => Restriction_Warnings);
+pragma Restrictions (No_Use_Of_Pragma => Export);
+pragma Restrictions (No_Specification_Of_Aspect => Export);
+pragma Restrictions (No_Dependence => Ada.Unchecked_Conversion);
+pragma Restrictions (No_Dependence => Ada.Unchecked_Deallocation);
+pragma Restrictions (No_Dependence => GNAT);
+pragma Restrictions (No_Dependence => System.Machine_Code);
+pragma Restrictions (No_Dependence => System.Address_To_Access_Conversions);
+pragma Restrictions (No_Dependence => System.Storage_Pools);
+pragma Restrictions (No_Unchecked_Access);
+pragma Restrictions (No_Use_Of_Attribute => Unrestricted_Access);
+pragma Restriction_Warnings (No_Use_Of_Attribute => Address);
+pragma Restriction_Warnings (No_Use_Of_Attribute => To_Address);
+pragma Restriction_Warnings (No_Use_Of_Pragma => Import);
+pragma Restriction_Warnings (No_Specification_Of_Aspect => Import);
+pragma Restriction_Warnings (No_Specification_Of_Aspect => Address);

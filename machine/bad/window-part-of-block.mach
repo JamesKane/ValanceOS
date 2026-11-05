@@ -1,0 +1,17 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  coverage complete
+  supply always power root
+  block a 0x1000000 0x1000
+  # A window a little off the block doesn't claim it, however close.
+  # expect: block a isn't claimed
+  instance x {
+    regs 0x1000000 0x1000 # @ok
+    regs 0x1000800 0x800 # @bad
+    needs always
+    domain d
+    source S test
+  }
+}

@@ -1,0 +1,19 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  supply always power root
+  supply a power by srv through ctl
+  instance ctl {
+    regs 0x1000000 0x1000
+    needs always
+    domain srv
+  }
+  # expect: over the limit
+  supply b power by srv under a
+  supply c power by srv under a
+  instance x {
+    needs a b c # @bad
+    needs a b # @ok
+  }
+}

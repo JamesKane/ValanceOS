@@ -1,0 +1,59 @@
+category rust cargo clang lldb union
+alloc 6 5 4 5 6
+string 28 26 28 28 38
+math 28 2 30 26 34
+locale 51 3 16 15 52
+stdio 31 26 30 27 53
+error 4 4 4 10 12
+file 66 60 47 47 85
+memmap 11 9 8 8 18
+poll 3 3 9 7 13
+time 11 11 9 10 16
+thread 37 36 18 22 44
+process 57 36 35 40 61
+signal 18 8 12 13 19
+dynload 6 6 6 6 6
+network 24 22 8 20 28
+identity 6 8 3 11 14
+terminal 1 3 1 12 12
+debug 3 1 2 5 6
+other 19 6 11 11 22
+TOTAL 410 275 281 323 539
+compile-only (rust+clang, no cargo, no lldb): 461
+with cargo: 499
+
+## terminal cfmakeraw cfsetispeed cfsetospeed grantpt isatty posix_openpt ptsname_r tcgetattr tcgetpgrp tcsetattr tcsetpgrp unlockpt
+
+## debug backtrace backtrace_symbols_fd dl_iterate_phdr personality process_vm_readv ptrace
+
+## dynload __tls_get_addr dladdr dlclose dlerror dlopen dlsym
+
+## signal __longjmp_chk _setjmp alarm longjmp pause pthread_kill pthread_sigmask sigaction sigaddset sigaltstack sigdelset sigemptyset sigfillset sigismember signal signalfd sigprocmask sigsuspend sigwait
+
+## process _Exit __cxa_atexit __cxa_finalize __libc_single_threaded __libc_start_main _exit abort daemon environ execv execve execvp exit fork get_nprocs getauxval getenv getpgid getpid getppid getrlimit getrusage getsid kill pclose popen posix_spawn posix_spawn_file_actions_addclose posix_spawn_file_actions_adddup2 posix_spawn_file_actions_addopen posix_spawn_file_actions_destroy posix_spawn_file_actions_init posix_spawnattr_destroy posix_spawnattr_getflags posix_spawnattr_getpgroup posix_spawnattr_getsigdefault posix_spawnattr_getsigmask posix_spawnattr_init posix_spawnattr_setflags posix_spawnattr_setpgroup posix_spawnattr_setsigdefault posix_spawnattr_setsigmask posix_spawnp prctl raise sched_getaffinity sched_getcpu sched_setaffinity sched_yield secure_getenv setenv setpgid setrlimit setsid syscall sysconf unsetenv wait wait4 waitid waitpid
+
+## network __res_init accept accept4 bind connect freeaddrinfo gai_strerror getaddrinfo gethostname getpeername getsockname getsockopt in6addr_any in6addr_loopback inet_ntop inet_pton listen recv recvfrom recvmsg send sendfile64 sendmsg sendto setsockopt shutdown socket socketpair
+
+## identity getegid geteuid getgid getgrgid getgrgid_r getpwent getpwnam getpwnam_r getpwuid_r getuid setgid setgroups setpwent setuid
+
+## poll epoll_create1 epoll_ctl epoll_wait eventfd eventfd_write inotify_add_watch inotify_init1 inotify_rm_watch pipe pipe2 poll ppoll select
+
+## memmap getpagesize madvise mallinfo mallinfo2 malloc_usable_size mmap mmap64 mprotect mremap msync munmap posix_madvise sbrk shm_open shm_unlink shmat shmdt shmget
+
+## other __pthread_key_create __register_atfork __sched_cpucount __xmknod _longjmp atan2 cosh exp2 getwc gnu_get_libc_version killpg log10 log1p log2 log2f makecontext putwc setcontext sinh sysinfo tanh uname
+
+## terminal by tool
+rust isatty
+cargo isatty tcgetattr tcsetattr
+clang isatty
+lldb cfmakeraw cfsetispeed cfsetospeed grantpt isatty posix_openpt ptsname_r tcgetattr tcgetpgrp tcsetattr tcsetpgrp unlockpt
+## fork-ish by tool
+rust execv execve execvp fork posix_spawn posix_spawnp
+cargo execvp fork posix_spawnp
+clang execv execve execvp fork posix_spawn
+lldb execv execve execvp fork popen posix_spawn
+## ioctl/fcntl by tool
+rust dlopen fcntl getaddrinfo getpwnam_r getpwuid_r ioctl mmap mmap64 mprotect poll sigaction sigaltstack socket
+cargo dlopen fcntl getaddrinfo getpwuid_r ioctl mmap mmap64 mprotect poll sigaction sigaltstack socket
+clang dlopen epoll_create1 fcntl getaddrinfo getpwnam_r getpwuid_r ioctl mmap mprotect poll sigaction sigaltstack socket
+lldb dlopen fcntl getaddrinfo getpwnam_r getpwuid_r ioctl mmap mprotect poll ppoll sigaction sigaltstack socket

@@ -1,0 +1,52 @@
+B01	rejected	error[E0599]: the method `retire` exists for struct `Loan<q8b::Display>`, but its trait bounds were 
+B02	rejected	error[E0308]: mismatched types
+B03	rejected	error[E0277]: the trait bound `q8b::Display: Snoops` is not satisfied
+B04	rejected	error[E0277]: the trait bound `Clean: Visible<Cdsp>` is not satisfied
+B05	rejected	error[E0599]: no method named `pas_shutdown` found for struct `Peer<Cdsp, Running>` in the current s
+B06	rejected	error[E0308]: mismatched types
+B07	rejected	error[E0423]: cannot initialize a tuple struct which contains private fields
+B08	rejected	error[E0308]: mismatched types
+B09	rejected	error[E0308]: mismatched types
+B10	rejected	error[E0277]: the trait bound `Clean: Visible<q8b::Cdsp>` is not satisfied
+B11	rejected	error[E0599]: the method `pass` exists for struct `qos::Loan<q8b::Display>`, but its trait bounds we
+B12	rejected	error[E0277]: the trait bound `k3::Vpu: Within<k3::UartPage>` is not satisfied
+B13	rejected	error[E0597]: `old` does not live long enough
+B14	rejected	error[E0599]: the method `as_ref` exists for reference `&qos::ReadMap`, but its trait bounds were no
+B15	rejected	error[E0277]: the trait bound `qos::Cached: Visible<sky1::Dpu4>` is not satisfied
+B16	rejected	error[E0308]: mismatched types
+B17	rejected	error[E0599]: no method named `write_map` found for struct `qos::Memory<ReadOnly, qos::Uncached>` in
+B18	rejected	error[E0599]: the method `detach` exists for struct `qos::Attached<sky1::G720>`, but its trait bound
+B19	rejected	error[E0597]: `b` does not live long enough
+C01	rejected	error[E0599]: no method named `spawn` found for reference `&qos::Own<qos::Plain>` in the current sco
+C02	rejected	error[E0382]: borrow of moved value: `e`
+C03	rejected	error[E0382]: use of moved value: `c`
+C04	rejected	error[E0277]: the trait bound `qos::Child: Give` is not satisfied
+C05	rejected	error[E0308]: mismatched types
+I01	rejected	error[E0382]: borrow of moved value: `r`
+I02	rejected	error[E0382]: use of moved value: `i.reply`
+I03	rejected	error[E0277]: the trait bound `qos::Shared: Visible<sky1::Dpu4>` is not satisfied
+I04	rejected	error[E0599]: no method named `map_mine` found for reference `&qos::Memory<qos::ReadOnly, qos::Share
+I05	rejected	error[E0277]: the trait bound `qos::Raiser: qos::Source` is not satisfied
+I06	rejected	error[E0277]: the trait bound `qos::Signal: Give` is not satisfied
+I07	rejected	error[E0277]: the trait bound `qos::Child: Give` is not satisfied
+I08	rejected	error[E0599]: the associated function or constant `open` exists for struct `qos::Link<&'static u32, 
+I09	rejected	error[E0277]: `*const ()` cannot be sent between threads safely
+I10	rejected	error[E0451]: field `why` of struct `qos::Ready` is private
+S01	rejected	error[E0599]: no method named `fill` found for struct `Buffer<Clean>` in the current scope
+S02	rejected	error[E0505]: cannot move out of `l` because it is borrowed
+S03	rejected	error[E0597]: `l` does not live long enough
+S04	rejected	error[E0599]: no method named `flip` found for struct `sky1::Dpu<'_, '_, Fixed<17180393472>, Inherit
+S05	rejected	error[E0382]: borrow of moved value: `s`
+S06	rejected	error[E0308]: mismatched types
+S07	rejected	error[E0382]: use of moved value: `p`
+S08	rejected	error[E0599]: no method named `peek` found for struct `Buffer<Stale>` in the current scope
+S09	rejected	error[E0277]: the trait bound `Cached: Visible<Dpu4>` is not satisfied
+S10	rejected	error[E0204]: the trait `Copy` cannot be implemented for this type
+S11	rejected	error: implementation of an `unsafe` trait
+S12	rejected	error[E0451]: fields `base` and `_l` of struct `qos::Mint` are private
+S13	rejected	error[E0277]: `*const ()` cannot be shared between threads safely
+S14	rejected	error[E0515]: cannot return value referencing function parameter `lease`
+S15	rejected	error: lifetime may not live long enough
+S16	rejected	error[E0599]: no method named `run_on` found for struct `Gpu<DomainOn>` in the current scope
+S17	rejected	error[E0599]: no method named `clocks_on` found for struct `Gpu<Off>` in the current scope
+S18	rejected	error[E0080]: evaluation panicked: a Wire struct has padding

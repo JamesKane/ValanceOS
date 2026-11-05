@@ -1,0 +1,20 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  supply always power root
+  supply a power by srv through ctl
+  instance ctl {
+    regs 0x1000000 0x1000
+    needs always
+    domain srv
+  }
+  # expect: supply cycle
+  supply b power by srv through cc
+  instance cc {
+    regs 0x5000000 0x1000
+    needs b # @bad
+    needs always # @ok
+    domain srv
+  }
+}

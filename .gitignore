@@ -1,0 +1,5 @@
+# Build output. Everything here can be made again.
+target/
+experiments/shape/out/
+__pycache__/
+*.pyc

@@ -1,0 +1,9 @@
+machine t {
+  isa aarch64
+  ids 900
+  # expect: no timer is always on
+  supply always power root
+  idle deep exit-us 500
+  timer core stops-in deep
+  timer board always-on # @ok
+}

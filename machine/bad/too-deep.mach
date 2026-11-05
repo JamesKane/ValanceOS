@@ -1,0 +1,38 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  supply always power root
+  # expect: more than 8 deep
+  domain d0 as D0 top {
+    own own CanSpawn
+  }
+  domain d1 as D1 under d0 {
+    own own CanSpawn
+  }
+  domain d2 as D2 under d1 {
+    own own CanSpawn
+  }
+  domain d3 as D3 under d2 {
+    own own CanSpawn
+  }
+  domain d4 as D4 under d3 {
+    own own CanSpawn
+  }
+  domain d5 as D5 under d4 {
+    own own CanSpawn
+  }
+  domain d6 as D6 under d5 {
+    own own CanSpawn
+  }
+  domain d7 as D7 under d6 {
+    own own CanSpawn
+  }
+  domain d8 as D8 under d7 {
+    own own CanSpawn
+  }
+  domain d9 as D9 under d0 { # @ok
+  domain d9 as D9 under d8 { # @bad
+    own own CanSpawn
+  }
+}

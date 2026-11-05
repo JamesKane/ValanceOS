@@ -1,0 +1,194 @@
+# 06. The machine description
+
+Status: draft 0. `machc` turns a description of a chip into the Rust a driver
+links against, and refuses a chip that doesn't check out. Nothing it produces
+has run on hardware.
+
+**Result: the hand-written chip crates are gone.** `experiments/shape` now
+builds from generated `classes`, `sky1`, `q8b` and `k3` crates, for aarch64 and
+riscv64, and everything that passed before still passes.
+
+| Measured | Result |
+|---|---|
+| Compile-fail cases, on generated crates | 52 of 52 rejected |
+| Attacks from a `forbid` crate | 54 blocked, 9 argued harmless |
+| Sim, and hostile-number tests | pass |
+| Trust facts against the hand-written crates | identical, plus Sky1's three other DPUs |
+| Hot path with `ret` | aarch64 8 (C 9), riscv64 8 (C 8) |
+| Bad descriptions | 29 of 29 rejected for the right reason, each with a passing control |
+| Verbatim Rust | 12 lines, all on the Q8B |
+
+The trust row matters most. A dropped `Confined` might fail no test, so every
+`Confined`, `Visible`, `Snoops` and `Within` was diffed against what was
+written by hand.
+
+## The language
+
+Lines, and blocks in braces. A sample, with the content real:
+
+    for n in 0..5 {
+      instance dpu{n} class LinlonD6 type Dpu{n} {
+        regs 0x14010000+{n}*0x70000 0x20000
+        master through via smmu_mmhub
+        sees Clean NoCpu Uncached observed S linlon-dpu/08
+        needs pd_dpu{n} aclk{n}
+        domain display
+      }
+    }
+
+Four things are deliberate:
+
+- **`Confined` can't be written.** It is worked out from `master`, `via` and
+  `tables`, so it describes the running system (rule 9). The Q8B's display says
+  `master bypass via apps_smmu` and comes out unconfined. K3's report prints
+  **No device wall on this chip** from its description alone.
+- **Coherence needs a source.** `sees` with no `observed` is an error, because
+  a claim with no source is how `_CCA` got in (rule 11).
+- **Maps are imported, not typed.** A mistyped address would make every check
+  pass on fiction, so `tools/import_maps.py` takes them from the devicetree,
+  the Q8B's dumped firmware devicetree, and the K3 manual.
+- **A supply says how it is reached.** `supply mvs0 ... through videocc` makes
+  the provider's path part of the graph, so a clock controller inside the rail
+  it helps to manage is checked, not assumed.
+
+## What it checks
+
+| Check | Runs on | Rejects |
+|---|---|---|
+| Overlap | **every block on the chip** | windows that collide, unless identical or declared to nest |
+| Page groups | described instances | a page split across domains |
+| Group membership | described instances | a member outside its group, or in another domain |
+| Register range | typed instances | a register outside its window |
+| Supply graph | described supplies | a cycle, a supply with no root, or no provider |
+| Translators | described Masters | a Master through nothing, or a translator with no supply |
+| Rule 11 | typed instances | coherence with no source |
+| Proof | typed instances | an unconfined Master whose class can't prove it stopped |
+| Bundles | described instances | more supplies than the limit |
+| Grants | domains | a port on nothing, or in the wrong domain |
+| Domain tree | domains | not one top, no parent, an unknown parent, a cycle, deeper than 8, or a parent with no `Own<CanSpawn>` |
+| Timers | timers | one that stops in an idle state with none always on |
+| Coverage | **every block**, on a chip that says `coverage complete` | a block nobody claims, an `unclaimed` block that's claimed or doesn't exist or gives no reason, a window with no `source` |
+
+**Overlap and coverage are the only checks that cover a whole chip.** The rest run
+on the instances each chip describes, out of 46, 284 and 172 distinct blocks. So a
+graph check passing says that much of the chip is sound, no more.
+
+A window has to hold all of a block to claim it, so a mistyped base leaves the
+block unclaimed. **Sky1 is `coverage complete`:** 34 of its 46 blocks are claimed,
+by 46 instances, each with a source. The other 12, the UARTs, I3C, PCIe controllers
+and MSI controller, have no clean spec, and each says so. Nothing is guessed for
+them. They are the dirty room's list. Q8B and K3 don't claim completeness yet.
+
+Claimed isn't the same as driven. The new instances have no class or type, so the
+generated Rust didn't change by a byte. A claim says who owns a window and what
+it needs.
+
+## Parents
+
+Only a parent can kill, so who is whose parent decides who can supervise whom.
+A `domain` says `under` its parent, or `top`:
+
+    domain root as RootGrants top {
+      own own CanSpawn
+    }
+    domain display as Grants under root {
+
+A parent gets a generated `Child` for each child, so supervision is in the types,
+and it has to hold `Own<CanSpawn>`: one that could kill a crashed service and never
+restart it isn't a supervisor. The limit of 8 is provisional, and it's there
+because making anything walks the ancestors.
+
+## What it found
+
+On first running over all 550 imported blocks:
+
+- **The Q8B's raw map has 73 overlaps and 132 shared pages.** Almost all are one
+  serial engine listed as `spi`, `i2c` and `serial`. Treating identical ranges
+  as one block with alternative personalities leaves 36 shared pages and
+  **one real overlap**: the GPU's clock controller inside the GMU's range. That
+  is a fact `05` had from the board, found again from raw data.
+- **`k3.rs` had a real mistake.** It granted the VPU to the console's domain. The
+  hand-written crate compiled, and no test noticed.
+- **The language needed `group`:** one domain owning everything in a range.
+
+## Classes
+
+Sky1's classes are written out from their specs, under the specs' names. What
+they replaced wasn't only wrong numbers:
+
+| Was | Is | Would have |
+|---|---|---|
+| VPU `irq_clear` at `0x14` | That's `JOBQUEUE`. An interrupt is acknowledged per LSID, in `LIRQVE` | Rewritten the job queue on every interrupt |
+| VPU `host` at `0x18` | That's `IRQVE`, read-only. The doorbell is `IRQHOST`, per LSID | Rung nothing |
+| VPU `quiet`: a bit at `0x1c` | No such register. Now `JOBQUEUE` empty and every core's `CORELSID` field idle | Proved something unrelated |
+| GPU `flushed`: `AS_STATUS` clear | That says no MMU command is running, not that the GPU has stopped | **Freed memory the GPU was still reading** |
+| DPU `status.scanning`, one bit | A mode in `[2:0]`, where 3, 4 and 5 are lit | Misread a lit display |
+| DPU `kick` at `0x18` | `GCU_CONFIG_VALID0` at `0xD4` | Rung nothing |
+
+**A proof of quiet is the most dangerous line in a class,** because it's what lets
+an unconfined Master's memory be reused, and until now no proof had ever run. Each
+now runs in `sim_main`, with each condition failing on its own. Both rest on
+inference, and it's marked in `classes.mach`:
+
+- **GPU:** no register says "stopped reading memory". The proof is the firmware
+  halted or disabled, the GPU idle, and the L2 off and settled, from the suspend
+  order in `panthor/03` 3.7.1.
+- **VPU:** that a `CORELSID` field of `0xF` means idle is the spec's own inference.
+  With `NCORES` at 0 or above 8 the proof fails, because a register reading zero
+  must not pass by having nothing to check.
+
+A mistyped offset passes every other check, as a mistyped address would, so
+`docs/evidence/classes/check.py` looks up each of the 247 registers in the spec's
+own tables. `mutants.py` beside it breaks the classes 18 ways, and each is caught.
+
+## What the reports say
+
+Each chip gets a report: confinement, the trusted base, each supply's depth and
+dependents, and a teardown bound.
+
+| | Sky1 | Q8B | K3 |
+|---|---|---|---|
+| Masters described | 11 | 8 | 9 |
+| Unconfined | 4 | 4 | **9, all of them** |
+| Largest bundle | 3 supplies | 2 | 1 |
+| Teardown bound | 153 units | 45 | 39 |
+
+Sky1's largest bundle has 3 supplies, and the checker's kernel has room for 2
+parents, so a real kernel needs a larger limit or nested bundles. The teardown
+bound is a formula, two units per dependent and one per lease, that hasn't been
+checked against `advance` at this scale.
+
+## What it doesn't do
+
+- **Most of Q8B and K3 isn't described.** See above. Sky1's devicetree lacks the
+  display and GPU, which come from ACPI, so those are entered by hand with a
+  source. It also lacks what only the specs list, such as the audio island, XSPI,
+  GPT and DP. Coverage means the map, so those aren't checked as missing.
+- **Three facts are unsettled, and marked in `sky1.mach`:** who switches the FCH
+  domain, so `fch` has no path; whether the peripheral DMA is behind an SMMU, so
+  it's a fourth unconfined Master; and the clocks of the SE and sensor mailboxes,
+  which no spec states, so they're `needs always`.
+- **Sky1's classes hold fixed offsets only.** Most of a DPU sits in slots found
+  at run time, so `LinlonD6` is its GCU, and `start` and `stop` are the mode word
+  alone. A real stop takes the blocks down first (`linlon-dpu/03`), which needs
+  the discovered slots. `check.py` compares offsets and names, not access or bit
+  fields, and those were only read across by hand. The K3 and Q8B classes outside
+  `classes.mach` are still illustrative.
+- **Two proofs rest on inference.** See Classes.
+- **The idle table is mostly a list.** One check is real. Which core may use
+  which state, given which Lines are critical, isn't worked out.
+- **Peers have no syntax.** The 12 verbatim lines are the DSP's stop handshake,
+  a lifecycle over a foreign peer rather than registers.
+- **Levels aren't described.** A rail's levels are a note.
+- **`observed` is free text.** The check is that a source is named, not that it
+  says what's claimed.
+- **The manifest is only a tree so far.** It emits `Grants` and `DOMAINS`, parents
+  first, and each parent's `Child` capabilities. Budgets, images and the rest
+  aren't emitted. Most of what an instance's `domain` names has no `domain` block
+  yet, so the tree covers only those that do.
+- **A check only covers what it was written for.** `machc`'s own controls show
+  each check can fail. They don't show the list is complete.
+
+## Next
+
+The rest of the kernel manifest, then `qk-core` from `experiments/lease`, under QEMU. Q8B and K3 can follow Sky1 to `coverage complete`.

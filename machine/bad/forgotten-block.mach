@@ -1,0 +1,17 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  coverage complete
+  supply always power root
+  block a 0x1000000 0x1000
+  block b 0x2000000 0x1000
+  # expect: block b isn't claimed
+  instance x {
+    regs 0x1000000 0x1000
+    needs always
+    domain d
+    source S test
+  }
+  unclaimed b nobody yet # @ok
+}

@@ -1,0 +1,112 @@
+# SpacemiT K3 on a BPI-SM10. Addresses are the manual's map (maps/k3.map).
+# A paper description: nothing here has run. Masters are from the vendor
+# devicetree, where only PCIe has an IOMMU mapping and the IOMMU is disabled.
+machine k3 {
+  isa riscv64
+  ids 400
+  limit parents 8
+
+  supply always power root
+  supply pd_vpu power by power through sbi_mpxy note MPXY channel 9
+  supply pd_gpu power by power through sbi_mpxy
+  supply pd_lcd0 power by power through sbi_mpxy
+  supply pd_lcd1 power by power through sbi_mpxy
+
+  instance sbi_mpxy {
+    needs always
+    domain power
+  }
+
+  nests IOMMU iommu the manual gives the whole region up to the GPU, the devicetree 4 KiB
+  instance iommu {
+    regs 0xc0f00000 0x1000
+    translator
+    needs always
+  }
+
+  instance vpu class LinlonV type Vpu {
+    regs 0xc0500000 0x200000
+    master own
+    sees Clean observed K 18-vpu, and dma-noncoherent on the soc node
+    param AV1 false
+    needs pd_vpu
+    domain video
+  }
+  instance gpu {
+    regs 0xcac00000 0x80000
+    master own
+    needs pd_gpu
+    domain gpu
+  }
+  instance display_page {
+    regs 0xc0400000 0x1000
+    group
+    master own
+    needs pd_lcd0
+    domain display
+  }
+  instance pcie {
+    master bypass via iommu
+    needs always
+    domain storage
+  }
+  for n in 0..3 {
+    instance gmac{n} {
+      master direct
+      needs always
+      domain net
+    }
+  }
+  instance ufs {
+    master direct
+    needs always
+    domain storage
+  }
+  instance usb {
+    master direct
+    needs always
+    domain input
+  }
+
+  # Nine UARTs in a page: one lease, one domain.
+  instance uart_page class NoRegs type UartPage {
+    regs 0xd4017000 0x1000
+    group
+    needs always
+    domain console
+  }
+  instance uart0 class Ns16550 type Uart0 {
+    regs 0xd4017000 0x100
+    within uart_page
+    needs always
+    domain console
+  }
+  instance uart5 class Ns16550 type Uart5 {
+    regs 0xd4017400 0x100
+    within uart_page
+    needs always
+    domain console
+  }
+  # The ICU, the AP PMU and the warm-boot entry point.
+  instance cpu_page class NoRegs type CpuPage {
+    regs 0xd4282000 0x1000
+    group
+    needs always
+    domain power
+  }
+
+  domain root as RootGrants top {
+    own own CanSpawn
+  }
+  domain console as Grants under root {
+    own own Plain
+    uarts port UartPage
+  }
+  domain video as VideoGrants under root {
+    own own Plain
+    vpu port Vpu
+    frame buffer 1<<20
+  }
+
+  timer sstc always-on (inference)
+}

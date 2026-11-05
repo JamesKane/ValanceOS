@@ -1,0 +1,16 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  supply always power root
+  supply a power by srv through ctl
+  instance ctl {
+    regs 0x1000000 0x1000
+    needs always
+    domain srv
+  }
+  # expect: windows overlap
+  block one 0x3000000 0x1000
+  block two 0x3000000 0x1000 # @ok
+  block two 0x3000800 0x1000 # @bad
+}

@@ -1,0 +1,15 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  coverage complete
+  supply always power root
+  block a 0x1000000 0x1000
+  # expect: instance x has no source
+  instance x {
+    regs 0x1000000 0x1000
+    needs always
+    domain d
+    source S test # @ok
+  }
+}

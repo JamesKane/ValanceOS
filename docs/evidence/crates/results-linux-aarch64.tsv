@@ -1,0 +1,92 @@
+crate	version	default	features	transitive_deps	max_depth	target	native
+smoltcp	v0.14.0	False	proto-ipv4,proto-ipv6,socket-tcp,socket-udp,medium-ethernet	7	3	linux-aarch64	
+smoltcp	v0.14.0	True		9	3	linux-aarch64	
+rustls	v0.23.46	False	ring,std	13	3	linux-aarch64	cc
+rustls	v0.23.46	True		18	5	linux-aarch64	aws-lc-sys,cc,cmake
+rustls-rustcrypto	ERR	True					required by package `probe v0.0.0 (/tmp/claude-1000/-home-jkane-Projec
+ring	v0.17.14	True		7	2	linux-aarch64	cc
+aws-lc-rs	v1.19.0	True		12	4	linux-aarch64	aws-lc-sys,cc,cmake
+sha2	v0.11.1	False		8	4	linux-aarch64	
+blake3	v1.8.7	False		6	2	linux-aarch64	cc
+chacha20poly1305	v0.11.0	False		13	4	linux-aarch64	
+aes-gcm	v0.11.1	False		16	4	linux-aarch64	
+ed25519-dalek	v3.0.0	False		15	5	linux-aarch64	
+x25519-dalek	v3.0.0	False		6	3	linux-aarch64	
+ml-kem	v0.3.4	False		18	4	linux-aarch64	
+quinn-proto	v0.11.19	False	rustls-ring	33	4	linux-aarch64	cc
+quiche	v0.30.0	True		45	6	linux-aarch64	bindgen,boring-sys,cc,clang-sys,cmake
+h2	v0.4.20	True		18	3	linux-aarch64	
+httparse	v1.10.1	False		0	0	linux-aarch64	
+hickory-proto	v0.26.3	False		48	10	linux-aarch64	
+snow	v0.10.0	False	default-resolver	3	2	linux-aarch64	
+boringtun	v0.7.1	False		55	7	linux-aarch64	cc
+lz4_flex	v0.14.0	False		0	0	linux-aarch64	
+zstd	v0.14.3	False		8	5	linux-aarch64	cc,zstd-sys
+ruzstd	v0.9.1	False		0	0	linux-aarch64	
+miniz_oxide	v0.9.1	False		1	1	linux-aarch64	
+fontdue	v0.9.5	False		3	3	linux-aarch64	
+ab_glyph	v0.2.32	False		3	2	linux-aarch64	
+ttf-parser	v0.25.1	False		0	0	linux-aarch64	
+rustybuzz	v0.20.1	False		11	2	linux-aarch64	
+swash	v0.2.10	False		10	5	linux-aarch64	
+skrifa	v0.49.0	False		16	5	linux-aarch64	
+cosmic-text	v0.19.0	False		29	5	linux-aarch64	
+tiny-skia	v0.12.0	False		7	2	linux-aarch64	
+vello	v0.11.0	True		86	7	linux-aarch64	renderdoc-sys,wayland-sys
+vello_cpu	v0.3.0	False		24	5	linux-aarch64	
+lyon	v1.0.19	False		10	6	linux-aarch64	
+zeno	v0.3.3	False		0	0	linux-aarch64	
+wgpu	v30.0.1	True		62	7	linux-aarch64	renderdoc-sys,wayland-sys
+ash	v0.38.0+1.3.281	False		0	0	linux-aarch64	
+naga	v30.0.1	False		29	5	linux-aarch64	
+png	v0.18.1	False		9	3	linux-aarch64	
+zune-jpeg	v0.5.15	False		1	1	linux-aarch64	
+image	v0.25.10	False		6	3	linux-aarch64	
+accesskit	v0.25.2	False		1	1	linux-aarch64	
+unicode-segmentation	v1.13.3	False		0	0	linux-aarch64	
+unicode-bidi	v0.3.18	False		0	0	linux-aarch64	
+icu_segmenter	v2.4.0	False		24	7	linux-aarch64	
+winit	v0.30.13	True		73	8	linux-aarch64	cc,linux-raw-sys,wayland-sys
+egui	v0.37.0	False		53	7	linux-aarch64	
+slint	v1.18.1	True		345	13	linux-aarch64	cc,linux-raw-sys,wayland-sys,yeslogic-fontconfig-sys
+iced	v0.14.0	True		236	10	linux-aarch64	cc,linux-raw-sys,renderdoc-sys,wayland-sys
+serde	v1.0.229	False		1	1	linux-aarch64	
+postcard	v1.1.3	False		10	5	linux-aarch64	
+zerocopy	v0.8.63	False		0	0	linux-aarch64	
+bitflags	v2.13.2	False		0	0	linux-aarch64	
+heapless	v0.9.3	False		3	2	linux-aarch64	
+hashbrown	v0.17.1	False		0	0	linux-aarch64	
+spin	v0.12.3	False		0	0	linux-aarch64	
+gimli	v0.34.0	False	read	0	0	linux-aarch64	
+object	v0.40.0	False	read_core,elf	1	1	linux-aarch64	
+addr2line	v0.27.1	False		1	1	linux-aarch64	
+elf	v0.8.0	False		0	0	linux-aarch64	
+cranelift-codegen	v0.137.1	True		28	6	linux-aarch64	
+wasmtime	v50.0.1	False		35	6	linux-aarch64	
+wasmi	v2.0.0	False		7	2	linux-aarch64	
+tokio	v1.54.1	True		1	1	linux-aarch64	
+embassy-executor	v0.10.0	False		16	5	linux-aarch64	
+mio	v1.2.4	False		1	1	linux-aarch64	
+async-task	v4.7.1	False		0	0	linux-aarch64	
+rustix	v1.1.6	False		2	1	linux-aarch64	linux-raw-sys
+libc	v0.2.191	False		0	0	linux-aarch64	
+nix	v0.31.3	False		4	1	linux-aarch64	
+rubato	v5.0.1	False		13	4	linux-aarch64	
+symphonia	v0.6.1	False		11	4	linux-aarch64	
+opus	v0.4.0	True		5	4	linux-aarch64	cc,cmake,opusic-sys
+cpal	v0.18.2	False		7	3	linux-aarch64	alsa-sys
+sqlite	v0.37.4	True		6	4	linux-aarch64	cc,sqlite3-sys
+redb	v4.4.0	False		1	1	linux-aarch64	
+sled	v0.34.7	False		15	3	linux-aarch64	
+rusqlite	v0.41.1	True		10	3	linux-aarch64	libsqlite3-sys
+ext4-view	v1.0.0	False		3	2	linux-aarch64	
+fatfs	v0.3.6	False		3	1	linux-aarch64	
+gpt	v4.1.0	False		8	3	linux-aarch64	
+uefi	v0.41.0	False		14	4	linux-aarch64	
+acpi	v6.1.1	False		8	3	linux-aarch64	
+aml	v0.16.4	False		11	3	linux-aarch64	
+fdt	v0.1.5	False		0	0	linux-aarch64	
+virtio-drivers	v0.13.0	False		13	4	linux-aarch64	
+nvme	ERR	False					required by package `probe v0.0.0 (/tmp/claude-1000/-home-jkane-Projec
+xhci	v0.9.2	False		10	3	linux-aarch64	
+usb-device	v0.3.2	False		5	3	linux-aarch64	

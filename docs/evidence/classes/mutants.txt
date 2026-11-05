@@ -1,0 +1,19 @@
+a mistyped GCU register            caught     LinlonD6.gcu_control: 0xd4, and the spec says 0xd0
+a mistyped doorbell stride         caught     MaliCsf.doorbell1: 0x81000, and the spec says 0x90000
+a mistyped per-LSID register       caught     LinlonV.irqhost0: 0x224, and the spec says 0x220
+a mistyped per-AS register         caught     MaliCsf.as_status0: 0x242c, and the spec says 0x2428
+a mistyped high half               caught     MaliCsf.l2_ready_hi: 0x168, and the spec says 0x164
+the old VPU clear                  caught     LinlonV.irq_clear: not in the spec's tables
+the old GPU proof                  caught     thread 'main' (196692) panicked at /home/jkane/Projects/OS/Valance-OS/experiment
+a fatal MCU counts as stopped      caught     thread 'main' (197179) panicked at /home/jkane/Projects/OS/Valance-OS/experiment
+a running MCU counts as stopped    caught     thread 'main' (197661) panicked at /home/jkane/Projects/OS/Valance-OS/experiment
+GPU active isn't checked           caught     thread 'main' (198159) panicked at /home/jkane/Projects/OS/Valance-OS/experiment
+L2 on isn't checked                caught     thread 'main' (198641) panicked at /home/jkane/Projects/OS/Valance-OS/experiment
+L2 changing isn't checked          caught     thread 'main' (199124) panicked at /home/jkane/Projects/OS/Valance-OS/experiment
+the high halves aren't checked     caught     thread 'main' (199606) panicked at /home/jkane/Projects/OS/Valance-OS/experiment
+a queued job isn't checked         caught     thread 'main' (200088) panicked at /home/jkane/Projects/OS/Valance-OS/experiment
+running cores aren't checked       caught     thread 'main' (200569) panicked at /home/jkane/Projects/OS/Valance-OS/experiment
+no cores counts as idle            caught     thread 'main' (201051) panicked at /home/jkane/Projects/OS/Valance-OS/experiment
+TBU modes count as lit             caught     thread 'main' (201539) panicked at /home/jkane/Projects/OS/Valance-OS/experiment
+one display mode isn't lit         caught     thread 'main' (202021) panicked at /home/jkane/Projects/OS/Valance-OS/experiment
+uncaught: 0

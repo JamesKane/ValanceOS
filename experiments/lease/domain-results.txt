@@ -1,0 +1,26 @@
+None                  holds          976234 states  worst teardown 7 units
+    fired: ["Advance", "Alloc", "Create", "Free", "Kill", "Pin", "Unpin"]
+FreeChild             caught              3 states  worst teardown 0 units
+    more units exist than the machine has
+    [Create(0, 1)]
+KillSkipsChildren     caught             62 states  worst teardown 2 units
+    a killed domain, or its child, kept running
+    [Create(0, 1), Create(1, 1), Kill(0, 0)]
+RefundPinAtDeath      caught            256 states  worst teardown 3 units
+    killing everything didn't give everything back
+    [Create(0, 1), Alloc(1), Pin(1, 0)]
+ChargeDiesWithDomain  caught            256 states  worst teardown 3 units
+    killing everything didn't give everything back
+    [Create(0, 1), Alloc(1), Pin(1, 0)]
+CreateWhileDying      caught             57 states  worst teardown 2 units
+    a dying domain made an object
+    [Create(0, 1), Kill(0, 0), Alloc(1)]
+NoGeneration          caught            939 states  worst teardown 4 units
+    a stale capability killed the slot's new occupant
+    [Create(0, 1), Kill(0, 0), Advance, Create(0, 1), Kill(0, 0)]
+UnpinKeepsCharge      caught             40 states  worst teardown 1 units
+    the kernel's pins don't match the Masters still running
+    [Alloc(0), Pin(0, 0), Unpin(0)]
+AnyoneKills           caught             15 states  worst teardown 1 units
+    someone other than the parent killed a domain
+    [Create(0, 1), Kill(0, 1)]

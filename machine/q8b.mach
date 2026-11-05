@@ -1,0 +1,174 @@
+# Radxa Dragon Q8B, SC8280XP. Addresses are the firmware's devicetree, dumped on
+# the board (maps/q8b.map), and AbyssBSD's board notes (Q).
+machine q8b {
+  isa aarch64
+  ids 300
+  limit parents 8
+
+  # ACPI's resource 6 lies inside resource 3 (Q gpu-display), and the firmware's
+  # devicetree agrees: the GPU's clock controller sits inside the GMU's range.
+  nests gmu_3d6a000_0 clock_controller_3d90000 the GMU's range holds GPU CC
+  nests gmu_3d6a000_0 gpucc the same
+
+  supply always power root
+  supply cx power by power through rsc_apps note RPMh rail
+  supply mx power by power through rsc_apps note RPMh rail, with levels
+  supply mmcx power by power through rsc_apps note RPMh rail, with levels
+  supply gpu_gdsc power by power under cx through gpucc
+  supply mvs0 power by power under mmcx under mx through videocc note video GDSCs
+  supply lcx power by power through rsc_apps
+
+  instance rsc_apps {
+    regs 0x18200000 0x10000
+    needs always
+    domain power
+  }
+  # Clock controllers are in the rails they help to manage: reading videocc
+  # with MMCX off resets the SoC (Q).
+  instance gpucc {
+    regs 0x3d90000 0x9000
+    needs cx
+    domain power
+  }
+  instance videocc {
+    regs 0xabf0000 0x10000
+    needs mmcx
+    domain power
+  }
+
+  class Mmu500 regs Mmu500Regs {
+    values Cbar {
+      STAGE1_BYPASS 0x0001_f300
+    }
+    values Smr {
+      GPU0 0x0c00<<16
+      GPU1 0x0c00<<16|1
+      GMU 0x0c00<<16|5
+    }
+    reg smr 0x800 wo Smr
+    reg cbar 0x1000 wo Cbar
+  }
+  instance gpu_smmu class Mmu500 type GpuSmmu {
+    regs 0x3da0000 0x20000
+    translator
+    needs cx
+    domain session
+  }
+  instance apps_smmu {
+    regs 0x15000000 0x100000
+    translator
+    needs always
+  }
+  instance pcie_smmu {
+    regs 0x14f80000 0x80000
+    translator
+    needs always
+  }
+
+  class Mdss regs MdssRegs {
+    reg sspp_addr 0x8014 rw
+    reg ctl_flush 0x17018 rw
+    quiet flipped loan {
+      clear ctl_flush 4
+      differs sspp_addr
+    }
+  }
+  instance display class Mdss type Display {
+    regs 0xae00000 0x200000
+    group
+    master bypass via apps_smmu
+    sees Clean observed Q gpu-display: the display doesn't snoop
+    needs always
+    domain session
+  }
+  # Confined only while the kernel builds the GPU's page tables: the command
+  # processor switches TTBR0 itself. If a GPU service builds them, say
+  # `tables service`, and this Master stops being Confined.
+  instance gpu class NoRegs type Gpu {
+    regs 0x3d00000 0x40000
+    master through via gpu_smmu
+    sees Clean observed Q gpu-display
+    needs gpu_gdsc
+    domain session
+  }
+  instance cdsp class NoRegs type Cdsp {
+    regs 0x1b300000 0x10000
+    master through via apps_smmu
+    sees Cached observed Q npu: snoops, though the devicetree says otherwise
+    snoops
+    needs lcx
+    domain session
+  }
+  instance adsp class NoRegs type Adsp {
+    regs 0x3000000 0x10000
+    master through via apps_smmu
+    sees Clean observed Q README: audio
+    addr-or 1<<32
+    needs lcx
+    domain session
+  }
+  instance video {
+    regs 0xaa00000 0x100000
+    master through via apps_smmu
+    needs mvs0
+    domain video
+  }
+  instance usb {
+    master bypass via apps_smmu
+    needs always
+    domain input
+  }
+  instance sd {
+    master bypass via apps_smmu
+    needs always
+    domain storage
+  }
+  instance pcie {
+    master through via pcie_smmu tables firmware
+    needs always
+    domain storage
+  }
+
+  wire Ack status: u32
+  wire AudioBlock addr: DevAddr<Adsp>, len: u32, flags: u32
+  wire Vote rail: u32, level: u32
+  protocol Rpmh Vote Ack ()
+
+  # PAS in order. This is a lifecycle over a foreign peer, not over registers,
+  # and the language has no way to say that yet.
+  rust {
+    pub struct Running; pub struct Stopping; pub struct Stopped;
+    pub struct Peer<I, S> { _p: PhantomData<(I, S)> }
+    impl<I> Peer<I, Running> {
+        pub fn raise_stop(self) -> Peer<I, Stopping> { Peer { _p: PhantomData } }
+    }
+    impl<I> Peer<I, Stopping> {
+        /// A stopped peer, or itself: a deadline can't change the answer.
+        pub fn poll_ack(self, acked: bool) -> Result<Peer<I, Stopped>, Self> {
+            if acked { Ok(Peer { _p: PhantomData }) } else { Err(self) }
+        }
+    }
+    impl<I> Peer<I, Stopped> { pub fn pas_shutdown(self) {} }
+  }
+
+  domain root as RootGrants top {
+    own own CanSpawn
+  }
+  domain session as Grants under root {
+    display port Display
+    gpu port Gpu
+    cdsp port Cdsp
+    adsp port Adsp
+    smmu port GpuSmmu
+    frame buffer 1<<20
+    weights buffer 1<<20
+    running_dsp value Peer<Cdsp,Running> Peer { _p: PhantomData }
+  }
+
+  idle c1 exit-us 0
+  idle c3 exit-us 910
+  timer per-core stops-in c3
+  timer mmio-0x17c21000 always-on, its SPI doesn't wake a powered-down core
+  critical vsync: SPI 83 stays on a core kept out of c3
+  critical gpu: SPI 300 stays on a core kept out of c3
+}

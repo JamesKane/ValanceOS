@@ -1,0 +1,8 @@
+[package]
+name = "session-check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vcore = { path = "../../lib/vcore", features = ["seeded"] }

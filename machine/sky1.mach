@@ -1,0 +1,335 @@
+# CIX Sky1 on the Orange Pi 6 Plus. Sources are qOS docs/01's tags: V board
+# notes, S chinese-wall specs, D the BSD devicetree (imported in maps/sky1.map).
+# Power-domain numbers are S sky1-soc/01 1.3.3.
+machine sky1 {
+  isa aarch64
+  ids 100
+  limit parents 8
+  coverage complete
+
+  # Not in the devicetree: this board's display and GPU come from ACPI.
+  block smmu_pcie 0x0b010000 0x20000
+  block smmu_mmhub 0x0b1b0000 0x20000
+
+  supply always power root
+  supply pd_mmhub_smmu power by power through scmi_smc note SCMI 5
+  supply pd_gpu power by power through scmi_smc note SCMI 21 over SMC
+  supply gpu_clocks clock by power under pd_gpu through mbox_pm note gpu_top gpu_core over mailbox 6
+  supply gpu_on power by power under gpu_clocks through acpi_engine note _ON in AML
+  supply gpu_ready reset by power under gpu_on through rcsu_gpu note reset then Q-channels
+  supply pd_vpu power by power through scmi_smc note SCMI 11
+  supply pd_npu power by power through scmi_smc note SCMI 19
+  for n in 0..5 {
+    supply pd_dpu{n} power by power through scmi_smc note SCMI 6+{n}
+    supply aclk{n} clock by power under pd_dpu{n} through mbox_pm note SCMI clock 44+{n}
+  }
+
+  # The peripherals' domain, whose state is lost in system suspend. Who switches
+  # it isn't in the specs, so it has no path: sky1-soc/03 leaves that open.
+  supply fch power by power under always note FCH, the S0 domain
+  # All of audio is one domain, and its NoC has to leave reset first.
+  supply pd_audio power by power through scmi_smc note SCMI 0
+  supply audio_noc reset by power under pd_audio through rst_s5 note S5 reset 31
+
+  for n in 0..8 {
+    supply i2c_clk{n} clock by power under fch through mbox_pm note SCMI clock 253+{n}
+    supply i2c_rst{n} reset by power under fch through rst_fch note FCH reset 18+{n}
+  }
+  for n in 0..2 {
+    supply spi_clk{n} clock by power under fch through mbox_pm note SCMI clock 250+{n}
+    supply spi_rst{n} reset by power under fch through rst_fch note FCH reset 16+{n}
+  }
+  # One clock and one reset for all four: asserting it resets them all.
+  supply gpio_clk clock by power under fch through mbox_pm note SCMI clock 262
+  supply gpio_rst reset by power under fch through rst_fch note FCH reset 26
+  supply dma_clk clock by power under fch through mbox_pm note SCMI clock 239
+  supply dma_rst reset by power under fch through rst_fch note FCH reset 11
+
+  # How the supply server reaches what it serves.
+  instance scmi_smc {
+    regs 0x84380000 0x80
+    needs always
+    domain power
+    source S sky1-soc/01 1.3
+  }
+  # A pair of one-way mailboxes, each with its message page at the front.
+  instance mbox_pm {
+    regs 0x06590080 0xff80
+    needs always
+    domain power
+    source S sky1-soc/01 1.1
+  }
+  instance shmem_pm {
+    regs 0x06590000 0x80
+    needs always
+    domain power
+    source S sky1-soc/01 1.2
+  }
+  instance mbox_pm_rx {
+    regs 0x065a0080 0xff80
+    needs always
+    domain power
+    source S sky1-soc/01 1.1
+  }
+  instance shmem_pm_rx {
+    regs 0x065a0000 0x80
+    needs always
+    domain power
+    source S sky1-soc/01 1.2
+  }
+  instance rst_s5 {
+    regs 0x16000000 0x1000
+    needs always
+    domain power
+    source S sky1-soc/02 2.1
+  }
+  instance rst_fch {
+    regs 0x04160000 0x100
+    needs fch
+    domain power
+    source S sky1-soc/02 2.1
+  }
+  instance acpi_engine {
+    needs always
+    domain power
+  }
+  instance rcsu_gpu {
+    regs 0x15000000 0x10000
+    needs gpu_on
+    domain power
+    source S panthor/11
+  }
+
+  instance smmu_mmhub {
+    regs 0x0b1b0000 0x20000
+    translator
+    needs pd_mmhub_smmu
+    source S linlon-dpu/08
+  }
+  instance smmu_pcie {
+    regs 0x0b010000 0x20000
+    translator
+    needs always
+    source V board notes
+  }
+
+  # The GCU only, S linlon-dpu/02 2.3. Everything else on a DPU sits in 0x200
+  # slots found by walking them at run time, so it has no fixed offset to state.
+  class LinlonD6 regs DpuRegs {
+    bits CoreId status:0..3 minor:4..11 major:12..15 product:16..31
+    bits CoreInfo slots:0..7 pipelines:8..10
+    bits GcuIrq cval0:0 cval1:1 mode:4 err:11
+    bits GcuStatus mode:0..2 merr:4 tcs0:8 tcs1:9 active:31
+    reg glb_arch_id 0x000 ro
+    reg glb_core_id 0x004 ro CoreId
+    reg glb_core_info 0x008 ro CoreInfo
+    reg glb_irq_status 0x010 ro
+    reg gcu_irq_raw_status 0x0a0 ro GcuIrq
+    reg gcu_irq_clear 0x0a4 wo
+    reg gcu_irq_mask 0x0a8 rw
+    reg gcu_irq_status 0x0ac ro GcuIrq
+    reg gcu_status 0x0b0 ro GcuStatus
+    reg gcu_control 0x0d0 rw
+    reg gcu_config_valid0 0x0d4 bell
+    reg gcu_config_valid1 0x0d8 bell
+    reg gcu_configuration_id0 0x100 ro
+    reg gcu_configuration_id1 0x104 ro
+    # Modes 3, 4 and 5 have a display active. A mode is a value, so no one bit
+    # says so. Start and stop are the mode word alone: a real stop first takes
+    # down the blocks (03 3.6), which need the discovered slots.
+    lifecycle Dpu starts Inherited {
+      look gcu_status.mode among 0x38 Scanning Stopped
+      step start Stopped Scanning gcu_control 3
+      ring flip Scanning gcu_config_valid0 1
+      step stop Scanning Stopped gcu_control 0
+    }
+  }
+
+  for n in 0..5 {
+    instance dpu{n} class LinlonD6 type Dpu{n} {
+      regs 0x14010000+{n}*0x70000 0x20000
+      master through via smmu_mmhub
+      sees Clean NoCpu Uncached observed S linlon-dpu/08
+      needs pd_dpu{n} aclk{n}
+      domain display
+      source S linlon-dpu/08
+    }
+  }
+
+  instance gpu class MaliCsf type G720 {
+    regs 0x15010000 0x480000
+    master own
+    sees NoCpu observed V, S: _CCA says coherent and that's wrong
+    needs gpu_ready
+    domain display
+    source S panthor/11
+  }
+  instance vpu class LinlonV type Vpu {
+    regs 0x14230000+0x10000 0x10000
+    master own
+    sees Clean observed S linlon-vpu/00
+    param AV1 true
+    needs pd_vpu
+    domain video
+    source S linlon-vpu/00
+  }
+  instance npu {
+    regs 0x14260000 0x10000
+    master through via smmu_mmhub
+    needs pd_npu
+    domain ai
+    source S zhouyi-npu/00
+  }
+  instance pcie {
+    master through via smmu_pcie
+    needs always
+    domain storage
+  }
+  instance xhci {
+    master unknown
+    needs always
+    domain usb
+  }
+
+  # Low-speed peripherals. The specs state no clock or reset for the pin
+  # controllers, or for the S5 GPIOs beyond a fixed clock.
+  for n in 0..8 {
+    instance i2c{n} {
+      regs 0x04010000+{n}*0x10000 0x10000
+      needs i2c_clk{n} i2c_rst{n}
+      domain bus
+      source S sky1-peripherals/02
+    }
+  }
+  for n in 0..2 {
+    instance spi{n} {
+      regs 0x04090000+{n}*0x10000 0x10000
+      needs spi_clk{n} spi_rst{n}
+      domain bus
+      source S sky1-peripherals/03
+    }
+  }
+  for n in 0..4 {
+    instance gpio{n} {
+      regs 0x04120000+{n}*0x10000 0x1000
+      needs gpio_clk gpio_rst
+      domain bus
+      source S sky1-peripherals/01
+    }
+  }
+  for n in 0..3 {
+    instance gpio_s5_{n} {
+      regs 0x16004000+{n}*0x1000 0x1000
+      needs always
+      domain bus
+      source S sky1-peripherals/01
+    }
+  }
+  instance pinctrl {
+    regs 0x04170000 0x1000
+    needs fch
+    domain bus
+    source S sky1-peripherals/05
+  }
+  instance pinctrl_s5 {
+    regs 0x16007000 0x1000
+    needs always
+    domain bus
+    source S sky1-peripherals/05
+  }
+  # No spec says whether this reaches memory through an SMMU, so it's unknown,
+  # and the report says unconfined. That's the claim that can be defended.
+  instance dma {
+    regs 0x04190000 0x10000
+    master unknown
+    needs dma_clk dma_rst
+    domain bus
+    source S sky1-audio/03 3.2
+  }
+  instance audio_cru {
+    regs 0x07110000 0x10000
+    needs pd_audio audio_noc
+    domain audio
+    source S sky1-audio/01
+  }
+
+  # Other processors' mailboxes. The spec states no clock or reset for them.
+  for n in 0..2 {
+    instance mbox_se{n} {
+      regs 0x05060000+{n}*0x10000 0x10000
+      needs always
+      domain security
+      source S sky1-soc/01 1.1
+    }
+    instance mbox_sfh{n} {
+      regs 0x08090000+{n}*0x10000 0x10000
+      needs always
+      domain sensors
+      source S sky1-soc/01 1.1
+    }
+  }
+
+  # In the map, with no clean spec yet. Each is a job for the dirty room, and
+  # nothing is guessed here in the meantime.
+  unclaimed serial_40b0000 no spec: sky1-peripherals covers no UART
+  unclaimed serial_40c0000 no spec: sky1-peripherals covers no UART
+  unclaimed serial_40d0000 no spec: sky1-peripherals covers no UART
+  unclaimed serial_40e0000 no spec: sky1-peripherals covers no UART
+  unclaimed i3c_40f0000 no spec for I3C
+  unclaimed i3c_4100000 no spec for I3C
+  unclaimed pcie_a010000 no spec for the PCIe controllers
+  unclaimed pcie_a070000 no spec for the PCIe controllers
+  unclaimed pcie_a0c0000 no spec for the PCIe controllers
+  unclaimed pcie_a0d0000 no spec for the PCIe controllers
+  unclaimed pcie_a0e0000 no spec for the PCIe controllers
+  unclaimed msi_controller_e050000 no spec for the MSI controller
+
+  reexport Nvme
+
+  wire Frame width: u32, height: u32, stride: u32
+  wire Ack status: u32
+  wire Desc addr: u64, len: u32, flags: u32
+  wire Step arg: u32
+  protocol Handover Frame Ack Stream<Dpu4>
+  protocol ScmiSmc Step Ack ()
+  protocol ScmiMbox Step Ack ()
+  protocol Acpi Step Ack ()
+
+  sequence Gpu starts Off {
+    via domain_on Off DomainOn ScmiSmc 21
+    via clocks_on DomainOn Clocked ScmiMbox 0
+    via run_on Clocked Repaired Acpi 0
+    step release_reset Repaired Released
+    step qchannels_on Released Ready
+    offer Ready
+  }
+
+  domain root as RootGrants top {
+    own own CanSpawn
+  }
+  domain display as Grants under root {
+    own own CanSpawn
+    dpu port Dpu4
+    other port Dpu3
+    g720 port G720
+    pool memory NoCpu 1<<20
+    soft memory Uncached 1<<20
+    frame buffer 1<<20
+    ring ring Desc 64
+    compositor endpoint Handover
+    disk window Nvme
+    arrival received Dpu4
+  }
+  domain power as PowerGrants under root {
+    gpu seq Gpu Off
+    smc endpoint ScmiSmc
+    mbox endpoint ScmiMbox
+    acpi endpoint Acpi
+  }
+
+  idle wfi exit-us 0
+  idle core-down exit-us 360
+  idle cluster-down exit-us 500
+  timer generic stops-in core-down cluster-down
+  timer gpt always-on
+}

@@ -1,0 +1,28 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  supply always power root
+  supply a power by srv through ctl
+  instance ctl {
+    regs 0x1000000 0x1000
+    needs always
+    domain srv
+  }
+  # expect: coherence with no source
+  class K regs KRegs {
+    reg r 0 ro
+  }
+  instance t {
+    regs 0x6000000 0x1000
+    translator
+    needs a
+  }
+  instance x class K type X {
+    regs 0x6001000 0x1000
+    master through via t
+    sees Clean # @bad
+    sees Clean observed the board # @ok
+    needs a
+  }
+}

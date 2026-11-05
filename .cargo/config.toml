@@ -1,0 +1,3 @@
+# On the host, `qos` runs on the fake kernel. On a real target it doesn't.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["--cfg", "sim"]

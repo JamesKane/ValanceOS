@@ -1,0 +1,153 @@
+# 03. The core library
+
+Status: draft 0, 2026-11-05. Decided here. `vcore::session` and `vcore::wait` are built and run on the fake kernel, and everything else is unbuilt. Names and signatures are sketches.
+
+`vcore` is what `libc` is on Unix: the layer every native program stands on. It is written in Rust, `no_std` with `alloc`, and it rejects C's PDP-11 heritage (O-4).
+
+"Rejects" has a specific meaning. It doesn't mean avoiding the C language. It means that assumptions C baked in, about a single CPU, a teletype, a seeking disk, a trusted user and a flat address space, appear nowhere in a native interface.
+
+## What the heritage is
+
+Each row is an assumption that made sense in 1972, what it costs now, and what replaces it.
+
+| Inherited | Why it was reasonable | What it costs now | Replacement | Clause |
+|---|---|---|---|---|
+| NUL-terminated strings | Saved a byte on a 64 KiB machine | Overflows, O(n) length, no embedded zero | `&str`, `&[u8]`; length always travels with data | C.3 |
+| `char` is a byte is a character | ASCII teletype | Mojibake, locale bugs | UTF-8 only. Graphemes are in `vcore::text` | C.4 |
+| `int`, `long` sized by the machine | Portable across word sizes | Truncation, a different ABI per platform | Fixed widths. `usize` only for sizes and indices | C.5 |
+| Sentinels: `-1`, `NULL`, `EOF` | Cheap in a register | Unchecked failure | `Result`, `Option` | C.6 |
+| `errno` | One global on a single-threaded machine | Thread-local hack, loses context | Typed errors per interface | C.6 |
+| Global heap, `malloc` that "can't" fail | Tiny programs | Overcommit, no quotas, OOM killers | Explicit, fallible allocators; quota-charged | C.8 |
+| The file descriptor, a small integer naming anything | Elegant on one machine | Untyped, reused, ambient, racy | Typed capabilities | C.9 |
+| Everything is a byte stream | Teletypes and tapes | Framing rebuilt everywhere | Typed sessions, with byte streams as one type among them | C.10 |
+| `fork` and `exec` | Cheap on a swapping machine with 64 KiB | Copies authority by default, breaks threads | Spawn with an explicit grant list | C.17 |
+| Signals | Interrupts for user code | Async-unsafe, unusable with threads | Events in the one wait; notes | C.13 |
+| Blocking calls, one at a time | One CPU, one disk | Thread per wait, no batching | One wait, completion rings | C.11, C.12 |
+| Process-wide state: cwd, umask, environment, locale, stdio buffers | One program, one user | Data races, spooky action | Explicit values, passed in | C.7 |
+| Numeric uid and gid, `rwx` bits | A shared departmental machine | Confused deputies; every program has all the user's rights | Capabilities with rights; AppIdentity | C.18 |
+| One global file tree | One disk pack | Ambient authority, name squatting | Per-domain namespaces | C.19 |
+| `time_t`, seconds, wall clock by default | Line-printer timestamps | Jumps, leap seconds, 1-second resolution | Monotonic `Instant` in ns; separate `UtcTime` | C.14 |
+| `setjmp`, `longjmp` | Error handling without exceptions | Skips cleanup, breaks invariants | `Result`. `panic=abort` in services | C.6 |
+| `volatile`, memory as one flat array of bytes | One CPU, no caches to speak of | Data races, wrong barriers, UB in shared memory | Atomics; copy-out from shared memory | C.16 |
+| The flat linker namespace, interposition, weak symbols | Simple linkers | Silent collisions, `LD_PRELOAD` as an attack | Static linking by default | C.21 |
+| `printf` and varargs | Compact, untyped | Format-string bugs | `core::fmt`, typed | C.3 |
+| The terminal as the program's interface | A teletype was the interface | In-band control codes, `termios`, ptys | Text windows ([08](08-command-environment.md)) | C.20 |
+| `fsync` as the only durability word | Disks with no caches | Nobody knows what is durable | Transactions with stated durability ([05](05-storage.md)) | C.22 |
+
+## Layers
+
+```text
+ ┌ vcore ─────────────────────────────────────────────────────────────────┐
+ │ vcore::text   mem   time   fmt         pure: no kernel, builds anywhere │
+ │ vcore::cap    wire  ring   session     typed handles, sessions          │
+ │ vcore::wait   sync  thread             the one wait, parking, threads   │
+ │ vcore::spawn  ns    note   start       domains, namespaces, notes       │
+ │ vcore::store  vcore::net   (clients)   sessions to the Store and netd   │
+ └──────┬──────────────────────────────────────────────────────────────────┘
+        ▼
+     qos   (qOS's runtime: syscalls, Lease, Reg, Loan, Ring, Wire)
+```
+
+- **C.1** `vcore` MUST be `no_std`. It MUST NOT depend on `libc`, on POSIX, or on any async runtime (CDS 19.1 generalised).
+- **C.2** `unsafe` in `vcore` MUST be confined to named modules with stated invariants, and audited as qOS's `qos` is. Crates above it MUST be able to `forbid(unsafe_code)`.
+
+## Text and data
+
+- **C.3** Every buffer MUST carry its length. No interface takes or returns a terminated string. Formatting is `core::fmt`. There is no varargs ABI.
+- **C.4** Text is UTF-8, validated at the boundary, as in NeoVectra's ADR-0013. An interface taking text takes `&str`. Bytes that aren't known to be text are `&[u8]`. Names in the Store are UTF-8 (S.19). There is no locale: formatting for a human is an explicit call taking an explicit language.
+- **C.5** Wire and storage formats MUST use fixed-width little-endian fields. `usize` MUST NOT cross a domain or reach a disk.
+
+## Errors
+
+- **C.6** Every fallible operation MUST return `Result` with a type specific to the interface, following CDS's tiers: an object failure is typed and local (CDS 6.8), and only corruption ends a session (CDS 6.9). `Refused::Gone` and its peers from `qos` MUST be preserved, never flattened to one integer. Services run `panic=abort`, and a panic follows the service's stated failure behaviour (CDS 19.4).
+
+## State
+
+- **C.7** `vcore` MUST NOT hold mutable global state visible to callers. There is no current directory, umask, locale or process-wide environment. A program's start record ([below](#the-start-record)) provides values, which the program passes on explicitly. Thread-local storage MAY hold the runtime's own bookkeeping only.
+- **C.8** Allocation MUST be fallible at the interface. `vcore::mem` offers a general allocator and an arena. Collections from `alloc` are used through `try_reserve` and fallible wrappers (AbyssBSD ADR-0002). A domain's memory is charged to its quota, and exhaustion returns `QuotaExceeded` to it alone (CDS 5.11). There is no overcommit promise.
+
+## Handles and sessions
+
+- **C.9** A capability MUST be a typed, move-only Rust value. Types don't cross a domain: a received capability is claimed, and a mismatch hands it back (qOS 04). Integer handle numbers MUST NOT be visible above `vcore`.
+- **C.10** `vcore::session` implements CDS §6 once, for every service. Byte streams are one session type (`Stream`), used for pipes, text windows and network connections. A service with a stable interface defines it with `#[interface]` (CDS 6.21).
+
+## The one wait
+
+The strongest single finding of the NeoDarwin API study (F-201, F-203) was that applications want one wait covering everything. Every wrapper library exists partly to rebuild it.
+
+- **C.11** Long operations MUST be submitted and completed through rings, with batching. A blocking form MAY exist as a thin wrapper that waits for one completion.
+- **C.12** `vcore::wait::Loop` MUST wait on Signals, session readiness, timers, cross-thread wakes, notes and completions together, with an absolute deadline. It builds on qOS's `wait` (Q-5). Modes are `Poll`, `Wait` and `WaitUntil(Instant)`. There is no main thread: any thread may run a loop, and a program may run several.
+
+**Measured, on the fake kernel, 2026-11-05:** `Loop` takes Signals, anything else a WaitSet can watch, sessions, timers, cross-thread wakes and notes, in all three modes. `lib/vcore/tests/wait.rs` runs it, and `docs/evidence/wait/mutants.py` breaks it thirteen ways, each of which a test has to catch. Allocation is measured for `Timers` only: the fake kernel allocates inside its own calls, so a whole `Loop` can't be measured here. Completions are still a Signal plus the program's own ring.
+
+- **C.13** Asynchronous events MUST arrive as loop events at a point the program chose, the way qOS delivers `Quiesce`. Nothing interrupts a thread with code it didn't ask to run. A fault with no handler ends the domain (Q-14).
+
+`async` is a question of taste, not of mechanism. `Loop` is a completion source, so a small executor can sit on it. Decided: `vcore` exposes `Future`-compatible completions and contains an optional single-threaded executor of a few hundred lines. `tokio` isn't used in first-party code (it has no port, and carries assumptions about `epoll`-style readiness).
+
+## Time
+
+- **C.14** `Instant` is nanoseconds on the system clock of CDS 3.9, readable with no system call. Timers take absolute deadlines with a leeway. `UtcTime` is separate, comes from the time service (G.17), may jump, and MUST NOT be used for timeouts. Durations are `u64` nanoseconds.
+
+## Threads and synchronisation
+
+- **C.15** `Mutex`, `Condvar`, `Once` and channels MUST take no system call uncontended. Contended waiters park on a per-thread Signal, in a parking-lot structure in user space (Q-19). Priority donation follows SchedContext semantics when those exist (Q-7).
+- **C.16** Shared memory is reached through `qos`'s copy-out types, and through atomics with stated orderings. `vcore` offers no `volatile`-like abstraction. Thread creation states an intent (latency, throughput, background) which maps to a SchedContext (Q-7, Q-18).
+
+## Domains and namespaces
+
+- **C.17** `vcore::spawn` creates a domain from an image, with an explicit list of what the child receives: named capabilities, namespace, arguments, and text streams. A child receives nothing by default. There is no inheritance (Q-1, Q-17). This is the same operation as Session Authority's spawn, called with less authority.
+- **C.18** `vcore` has no concept of user or group. Rights are on capabilities. Who the user is matters only to Session Authority, and to programs it tells.
+- **C.19** Each domain has a namespace: a table from names to capabilities, owned by that domain and built by its parent ([08](08-command-environment.md)). The kernel doesn't know about it. A name confers nothing beyond the handle it resolves to.
+- **C.20** Program output is a `Stream` with no control codes. `isatty` has no native equivalent ([08](08-command-environment.md)).
+
+### The start record
+
+A new domain receives one bootstrap Endpoint, which is what qOS's `spawn` gives, and reads one versioned, length-prefixed record from it. Capabilities in that record arrive in replies (Q-3):
+
+| Field | Meaning |
+|---|---|
+| `abi` | Record version |
+| `args` | Argument strings, UTF-8 |
+| `caps` | Named capabilities, claimed as `Received` values (CDS 4.8) |
+| `ns` | Initial namespace |
+| `env` | Plain data for the program. Confers no authority (CDS 1.3) |
+| `streams` | Standard text streams, if any were given |
+| `clock` | The read-only clock page (CDS 3.9) |
+| `identity` | AppIdentity, attested |
+| `cpu` | Feature flags, core classes, page size |
+
+## Linking
+
+- **C.21** Native programs link `vcore` statically (V-17). The stable interfaces are the kernel ABI and session wire formats, not library symbols. The SDK's C ABI (U.17) is the only dynamic library interface a native program sees. The guest personality has a dynamic loader, because rustc needs one ([04](04-posix-shim.md), P.14). This keeps symbol interposition out of native programs.
+
+## Durability
+
+- **C.22** `vcore::store` exposes transactions with a stated durability (S.15), never a bare "flush".
+
+## Relationship to Rust's `std`
+
+Rust's `std` is a Unix-flavoured library: `File`, `TcpStream`, `Command`, process-wide `env` and a current directory. Third-party crates and rustc itself need it, so Valance provides it, as a native port layered on `vcore` ([12](12-toolchain.md)).
+
+| | `vcore` | `std` on Valance |
+|---|---|---|
+| Used by | Kernel-adjacent code, services, first-party everything | Third-party crates, rustc, cargo, developers' convenience |
+| Global state | None | Emulated in the port, for that program only |
+| Failure | Typed | `io::Error` |
+
+- **C.23** First-party services and drivers MUST use `vcore`, and MUST NOT link `std`. Applications MAY use either. `std`'s global state exists only inside the `std` port.
+
+## Prior art
+
+| Source | Taken |
+|---|---|
+| NeoVectra `libvx` (09) | The layer shape, the "one-hop rule", "POSIX beside, never under". Its 9P-first transport is not taken: sessions are native rings |
+| NeoDarwin study, through `AbyssBSD-api-learnings` | One wait, no main thread, absolute deadlines, handles with generations, errors as values, budgets as numbers |
+| Fuchsia `fdio` | A deliberately incomplete POSIX beside native handles |
+| AbyssBSD ADR-0002 | Fallible use of `alloc` |
+| qOS 04 | Copy-out, `Wire`, claim on receipt |
+
+## Open
+
+- Does `Loop` stay a thin wrapper over `wait`, or does a large service need its own ready list (Q-5 says open)?
+- How large is `vcore` allowed to be? Set a budget when a first version exists.
+- Stack size and guard policy for threads, once Q-16 is answered.

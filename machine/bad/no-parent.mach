@@ -1,0 +1,14 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  supply always power root
+  # expect: has no parent
+  domain a as A top {
+    own own CanSpawn
+  }
+  domain b as B under a { # @ok
+  domain b as B { # @bad
+    own own CanSpawn
+  }
+}

@@ -1,0 +1,90 @@
+sky1          None                  holds        15743568 states  worst teardown 16 units
+    57 of 57 actions fired; never: []
+sky1          NoTlbWait             caught          25648 states  worst teardown 12 units
+    CPU used a window after its lease was clear
+    [Release(4), Load(0, 1), Advance, Advance, Load(0, 1)]
+sky1          NoDrainWait           caught        1955804 states  worst teardown 16 units
+    a Master was translated by an SMMU with no power
+    [End(2), Expire(2), Advance, Advance, Advance, Advance, Advance, Advance, Cut(2), Dma(0)]
+sky1          MintWhileEnding       caught            729 states  worst teardown 12 units
+    a holder was cut off without being asked
+    [Release(0), MintLease, Expire(0)]
+sky1          NoCascade             caught             73 states  worst teardown 10 units
+    a holder was cut off without being asked
+    [Release(0), Expire(0)]
+sky1          ClearBeforeChildren   caught           4730 states  worst teardown 14 units
+    a Master ran with no supply
+    [Release(0), Advance, Cut(0), Dma(0)]
+sky1          FreeWhileLent         caught         182157 states  worst teardown 16 units
+    a Master reached freed memory
+    [Lend(0, 0), Die(2), Advance, Advance, Advance, Advance, Dma(0)]
+sky1          DeathKeepsDependents  caught            179 states  worst teardown 10 units
+    a dead domain's dependent outlived it
+    [Die(2)]
+sky1          ReleaseTrustsHolder   caught           1205 states  worst teardown 12 units
+    CPU used a window after its lease was clear
+    [Release(4), Advance, Load(0, 1)]
+sky1          NoDeadline            caught             72 states  worst teardown 0 units
+    a lease stayed stuck with nobody cooperating
+    [Release(0)]
+sky1          LendToDeadStream      caught         529428 states  worst teardown 16 units
+    memory stayed lent to a stream that's gone
+    [Release(3), Advance, Advance, Advance, Drain(0), Advance, Lend(0, 0)]
+sky1          ProviderBlocks        caught             72 states  worst teardown 0 units
+    a lease stayed stuck with nobody cooperating
+    [Release(0)]
+sky1          StreamIgnoresSmmu     caught          24832 states  worst teardown 15 units
+    a Master was translated by an SMMU with no power
+    [End(2), Advance, Advance, Cut(2), Dma(0)]
+q8b-gpu       None                  holds        15719616 states  worst teardown 16 units
+    57 of 57 actions fired; never: []
+q8b-mdss-dsp None: 25000000 states, 1121855 waiting
+q8b-mdss-dsp  None                  holds        25994848 states  worst teardown 17 units
+    55 of 55 actions fired; never: []
+q8b-mdss-dsp  ForcePeer             caught        7544612 states  worst teardown 16 units
+    a supply was cut under a running peer: the SoC hangs
+    [Release(0), Expire(0), Advance, Advance, Advance, Advance, Advance, Advance, Advance, Advance, Advance, Advance, Cut(1)]
+q8b-mdss-dsp  ParentIgnoresPin      caught        4924047 states  worst teardown 15 units
+    a supply was cut under a running peer: the SoC hangs
+    [Release(0), Expire(0), Advance, Advance, Advance, Advance, Advance, Advance, Advance, Advance, Advance, Cut(1)]
+q8b-mdss-dsp  WaitForUnconfined     caught             70 states  worst teardown 0 units
+    a lease stayed stuck with nobody cooperating
+    [Release(0)]
+k3            None                  holds         9990304 states  worst teardown 14 units
+    54 of 54 actions fired; never: []
+k3            WaitForUnconfined     caught             70 states  worst teardown 0 units
+    a lease stayed stuck with nobody cooperating
+    [Release(0)]
+k3            DriverLies            caught         407177 states  worst teardown 14 units
+    a Master reached freed memory
+    [Lend(0, 0), Retire(0, 0), Load(0, 0), Die(2), Advance, Advance, Advance, Dma(0)]
+sky1-pool     None                  holds         6946476 states  worst teardown 13 units
+    53 of 53 actions fired; never: []
+sky1-pool     SecondLendReplaces    caught         841304 states  worst teardown 13 units
+    a Master reached freed memory
+    [Share(0, 2), Share(0, 3), Lend(1, 0), Lend(0, 0), Retire(0, 0), Die(4), Close(0, 2), Close(0, 3), Advance, Dma(1)]
+sky1-pool     CollectAllMembers     caught        3132751 states  worst teardown 13 units
+    a Master reached freed memory
+    [Load(0, 0), Share(0, 2), Lend(0, 0), Die(2), Advance, Advance, Drain(0), Share(0, 3), Lend(1, 0), Advance, Die(4), Close(0, 3), Advance, Dma(1)]
+sky1-pool     FreeOnAnyDeath        caught           5299 states  worst teardown 12 units
+    a holder touched freed memory
+    [Share(0, 2), Die(4), Advance, Touch(0)]
+sky1-pool     FreeWhileLent         caught          49415 states  worst teardown 13 units
+    a Master reached freed memory
+    [Share(0, 2), Lend(0, 0), Die(4), Close(0, 2), Advance, Dma(0)]
+sky1-pool     DriverLies            caught         122735 states  worst teardown 13 units
+    a Master reached freed memory
+    [Share(0, 3), Lend(1, 0), Retire(1, 0), Die(4), Close(0, 3), Advance, Dma(1)]
+q8b-pool      None                  holds         7040220 states  worst teardown 13 units
+    53 of 53 actions fired; never: []
+q8b-pool      SecondLendReplaces    caught         810093 states  worst teardown 13 units
+    a Master reached freed memory
+    [Share(0, 2), Lend(0, 0), Close(0, 2), Share(0, 3), Lend(1, 0), Retire(1, 0), Die(4), Close(0, 3), Advance, Dma(0)]
+k3-pool       None                  holds         2862828 states  worst teardown 11 units
+    49 of 49 actions fired; never: []
+k3-pool       CollectAllMembers     caught        1464210 states  worst teardown 11 units
+    a Master reached freed memory
+    [Share(0, 2), Lend(0, 0), Close(0, 2), Share(0, 3), Lend(1, 0), Die(3), Advance, Advance, Advance, Advance, Cut(4), Die(4), Advance, Dma(0)]
+k3-pool       DriverLies            caught          83672 states  worst teardown 11 units
+    a Master reached freed memory
+    [Share(0, 2), Lend(0, 0), Retire(0, 0), Die(4), Close(0, 2), Advance, Dma(0)]

@@ -1,0 +1,26 @@
+[package]
+name = "lease"
+version = "0.0.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "check"
+path = "src/bin/check.rs"
+
+[[bin]]
+name = "check-domains"
+path = "src/bin/check_domains.rs"
+
+[[bin]]
+name = "check-ipc"
+path = "src/bin/check_ipc.rs"
+
+[[bin]]
+name = "check-link"
+path = "src/bin/check_link.rs"
+
+[profile.release]
+panic = "abort"

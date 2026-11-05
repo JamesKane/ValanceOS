@@ -1,0 +1,44 @@
+None                      holds         7159896 states
+    fired: ["Call", "Close", "Die", "DropReply", "Raise", "Recv", "Reply", "Respawn", "Resume", "Returned", "Timeout", "Unwatch", "Wait", "Watch"]
+GiftTakenAtCall           caught             97 states
+    a capability was lost
+    [Call(0, Some(1)), Die(1)]
+GiftCopied                caught             94 states
+    a capability exists twice
+    [Call(0, Some(1)), Recv]
+DeathLeavesCallers        caught             70 states
+    a caller is blocked with nobody to answer it
+    [Call(0, None), Die(1)]
+DroppedReplyLeavesCaller  caught            343 states
+    a caller is blocked with nobody to answer it
+    [Call(0, None), Recv, DropReply]
+ReplyNoGeneration         caught           1176 states
+    an answer reached a thread that didn't call
+    [Call(0, None), Recv, Die(0), Reply(None)]
+NoReserve                 caught         109964 states
+    a capability was lost
+    [Call(2, Some(0)), Recv, Reply(None), Call(0, None), Recv, Reply(Some(1)), Returned(0), Call(0, None), Recv, Reply(Some(0))]
+FullTableDropsGift        caught          62510 states
+    a capability was lost
+    [Call(0, Some(0)), Recv, Reply(None), Returned(0), Call(2, Some(0)), Recv, Reply(None), Call(0, Some(1)), Recv]
+NoWakeOnRaise             caught            132 states
+    a waiter sleeps through something ready
+    [Wait, Watch(0), Raise(0)]
+QueuedStaysSet            caught           2869 states
+    a waiter sleeps through something ready
+    [Watch(0), Raise(0), Wait, Wait, Raise(0)]
+NoCoalesce                caught            978 states
+    the ready queue outgrew its members
+    [Watch(0), Raise(0), Raise(0), Raise(0)]
+RemoveLeavesQueued        caught            976 states
+    a removed member's key was delivered
+    [Watch(0), Raise(0), Unwatch(0), Wait]
+InFlightNotCounted        caught             80 states
+    no-senders fired with a sender alive
+    [Die(0), Call(2, Some(0))]
+DeathKeepsSenders         caught             79 states
+    every sender has gone and nobody was told
+    [Die(0), Die(2)]
+WatchMissesPast           caught            641 states
+    a waiter sleeps through something ready
+    [Wait, Die(0), Die(2), Watch(1)]

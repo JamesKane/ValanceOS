@@ -1,0 +1,108 @@
+E01	rust	rejected	error[E0451]: field `_s` of struct `model::Gpu` is private
+E01	swift	rejected	case.swift:2:13: error: 'Gpu<S>' initializer is inaccessible due to 'fileprivate' protection level
+E01	zig	accepted	
+E01	cpp	rejected	case.cpp:4:16: error: ‘constexpr model::Gpu<S>::Gpu() [with S = model::Ready]’ is private within this context
+E01	odin	accepted	
+E01	ada	rejected	case_body.adb:3:13: error: unconstrained subtype not allowed (need initialization)
+E02	rust	rejected	error[E0382]: use of moved value: `s`
+E02	swift	rejected	case.swift:2:9: error: 's' consumed more than once
+E02	zig	accepted	
+E02	cpp	rejected	case.cpp:4:24: error: use of deleted function ‘model::Stream<4>::Stream(const model::Stream<4>&)’
+E02	odin	accepted	
+E02	ada	rejected	case_body.adb:4:26: error: initialization of limited object requires aggregate or function call
+E03	rust	rejected	error[E0382]: use of moved value: `gpu`
+E03	swift	rejected	case.swift:3:9: error: 'gpu' consumed more than once
+E03	zig	accepted	
+E03	cpp	accepted	
+E03	odin	accepted	
+E03	ada	accepted	
+E04	rust	rejected	error[E0599]: no method named `id` found for struct `Gpu<Off>` in the current scope
+E04	swift	rejected	case.swift:3:16: error: referencing instance method 'id()' on 'Gpu' requires the types 'Off' and 'Ready' be eq
+E04	zig	rejected	model.zig:40:28: error: GPU bring-up out of order
+E04	cpp	rejected	case.cpp:4:20: error: no matching function for call to ‘model::Gpu<model::Off>::id()’
+E04	odin	rejected	/tmp/tmpvwiiy4t3/probe_case/case.odin(4:18) Error: Cannot assign value 'g.gpu' of type 'Gpu($S=Off)' to 'Gpu($
+E04	ada	rejected	case_body.adb:4:15: error: expected private type "Gpu_Ready" defined at model.ads:29
+E05	rust	rejected	error[E0599]: no method named `assert_reset` found for struct `Gpu<DomainOn>` in the current scope
+E05	swift	rejected	case.swift:3:14: error: referencing instance method 'assertReset()' on 'Gpu' requires the types 'DomainOn' and
+E05	zig	rejected	model.zig:40:28: error: GPU bring-up out of order
+E05	cpp	rejected	case.cpp:5:37: error: no matching function for call to ‘model::Gpu<model::DomainOn>::assert_reset()’
+E05	odin	rejected	/tmp/tmpvwiiy4t3/probe_case/case.odin(5:67) Error: Cannot assign value 'a' of type 'Gpu($S=Domain_On)' to 'Gpu
+E05	ada	rejected	case_body.adb:5:61: error: expected private type "Gpu_Clocked" defined at model.ads:26
+E06	rust	rejected	error[E0505]: cannot move out of `lease` because it is borrowed
+E06	swift	rejected	case.swift:3:9: error: lifetime-dependent variable 'regs' escapes its scope
+E06	zig	accepted	
+E06	cpp	accepted	
+E06	odin	accepted	
+E06	ada	rejected	case_body.adb:11:12: error: non-local pointer cannot point to local object
+E07	rust	rejected	error[E0080]: evaluation panicked: a Loan was dropped, not retired
+E07	swift	accepted	
+E07	zig	accepted	
+E07	cpp	accepted	
+E07	odin	accepted	
+E07	ada	accepted	
+E08	rust	rejected	error[E0382]: borrow of moved value: `b`
+E08	swift	rejected	case.swift:4:9: error: 'b' used after consume
+E08	zig	accepted	
+E08	cpp	accepted	
+E08	odin	accepted	
+E08	ada	accepted	
+E09	rust	rejected	error[E0308]: mismatched types
+E09	swift	rejected	case.swift:4:32: error: cannot convert value of type 'Buffer<Cached>' to expected argument type 'Buffer<Clean>
+E09	zig	rejected	case.zig:5:33: error: expected type 'model.Buffer(.clean)', found 'model.Buffer(.cached)'
+E09	cpp	rejected	case.cpp:5:40: error: cannot convert ‘std::remove_reference<model::Buffer<model::Cached>&>::type’ {aka ‘model:
+E09	odin	rejected	/tmp/tmpvwiiy4t3/probe_case/case.odin(6:27) Error: Cannot assign value 'g.buf' of type 'Buffer($C=Cached)' to 
+E09	ada	rejected	case_body.adb:5:48: error: expected private type "Buffer_Clean" defined at model.ads:38
+E10	rust	rejected	error[E0599]: the method `write` exists for struct `Reg<352322308, Ro>`, but its trait bounds were not satisfi
+E10	swift	rejected	case.swift:3:20: error: referencing instance method 'write' on 'Reg' requires that 'Ro' conform to 'Writable'
+E10	zig	rejected	model.zig:17:32: error: write to a read-only register
+E10	cpp	rejected	case.cpp:5:25: error: no matching function for call to ‘model::Reg<352322308, model::Access::ro>::write(model:
+E10	odin	rejected	/home/jkane/Projects/OS/Valance-OS/experiments/enforce/odin/model/model.odin(22:67) Error: 'where' clause eval
+E10	ada	rejected	case_body.adb:5:11: error: expected private type "Rw_Reg" defined at model.ads:10
+E11	rust	rejected	error[E0080]: evaluation panicked: FIFO_WM above the FIFO's depth
+E11	swift	accepted	
+E11	zig	rejected	model.zig:30:25: error: FIFO_WM above the FIFO's depth
+E11	cpp	rejected	case.cpp:4:29: error: no matching function for call to ‘model::Mailbox::set_watermark<33>()’
+E11	odin	rejected	/home/jkane/Projects/OS/Valance-OS/experiments/enforce/odin/model/model.odin(29:69) Error: 'where' clause eval
+E11	ada	rejected	case_body.adb:4:22: warning: value not in range of type "Fifo_Words" defined at model.ads:20 [enabled by defau
+E12	rust	rejected	error[E0308]: mismatched types
+E12	swift	rejected	case.swift:3:14: error: cannot convert value of type 'Stream<3>' to expected argument type 'Stream<4>'
+E12	zig	rejected	case.zig:4:13: error: expected type 'model.Stream(4)', found 'model.Stream(3)'
+E12	cpp	rejected	case.cpp:4:26: error: cannot convert ‘std::remove_reference<model::Stream<3>&>::type’ {aka ‘model::Stream<3>’}
+E12	odin	rejected	/tmp/tmpvwiiy4t3/probe_case/case.odin(5:17) Error: Cannot assign value 'g.stream3' of type 'Stream($N=3)' to '
+E12	ada	rejected	case_body.adb:5:18: error: expected private type "Dpu4.Stream" defined at model-dpu_unit.ads:6, instance at dp
+E13	rust	rejected	error[E0308]: mismatched types
+E13	swift	rejected	case.swift:2:11: error: cannot convert value of type 'IrqCtx' to expected argument type 'ThreadCtx'
+E13	zig	rejected	case.zig:3:13: error: expected type '*const model.ThreadCtx', found '*const model.IrqCtx'
+E13	cpp	rejected	case.cpp:4:11: error: invalid initialization of reference of type ‘const model::ThreadCtx&’ from expression of
+E13	odin	rejected	/tmp/tmpvwiiy4t3/probe_case/case.odin(4:10) Error: Cannot assign value 'c' of type '^Irq_Ctx' to '^Thread_Ctx'
+E13	ada	rejected	case_body.adb:4:11: error: expected private type "Thread_Ctx" defined at model.ads:42
+E14	rust	rejected	error[E0277]: the trait bound `*const u8: WireField` is not satisfied
+E14	swift	rejected	case.swift:2:8: error: struct 'Bad' has storage involving unsafe types [#StrictMemorySafety]
+E14	zig	rejected	model.zig:107:17: error: this can't cross a domain: ?*const u8
+E14	cpp	rejected	/home/jkane/Projects/OS/Valance-OS/experiments/enforce/cpp/model.hpp:87:66: error: static assertion failed: th
+E14	odin	rejected	/tmp/tmpvwiiy4t3/probe_case/case.odin(4:41) Error: The type of a bit_field's field must be an integer, enum, o
+E14	ada	rejected	case_body.adb:8:04: error: instantiation error at model-wire.ads:6
+E15	rust	rejected	error[E0080]: evaluation panicked: two windows overlap
+E15	swift	accepted	
+E15	zig	rejected	model.zig:118:13: error: two windows overlap
+E15	cpp	rejected	case.cpp:8:25: error: static assertion failed: two windows overlap
+E15	odin	rejected	/tmp/tmpvwiiy4t3/probe_case/case.odin(12:1) Error: Compile time assertion: M[1].base + M[1].size <= M[2].base 
+E15	ada	rejected	case_body.adb:11:31: error: two windows overlap
+E16	rust	rejected	error[E0277]: `Cell<u32>` cannot be shared between threads safely
+E16	swift	rejected	case.swift:3:22: error: capture of 'c' with non-Sendable type 'Counter' in a '@Sendable' closure [#SendableClo
+E16	zig	accepted	
+E16	cpp	accepted	
+E16	odin	accepted	
+E16	ada	accepted	
+E17	rust	rejected	error[E0521]: borrowed data escapes outside of closure
+E17	swift	accepted	
+E17	zig	accepted	
+E17	cpp	rejected	case.cpp:8:20: error: cannot convert ‘model::Queue<model::<lambda()> >’ to ‘const model::Queue<model::<lambda(
+E17	odin	accepted	
+E17	ada	rejected	case_body.adb:11:12: error: expected private type "A.Queue" defined at model-nvme_unit.ads:6, instance at line
+E18	rust	rejected	error: usage of an `unsafe` block
+E18	swift	accepted	
+E18	zig	accepted	
+E18	cpp	accepted	
+E18	odin	accepted	
+E18	ada	rejected	case_body.adb:4:27: warning: violation of restriction "No_Specification_Of_Aspect => Address" at /home/jkane/P

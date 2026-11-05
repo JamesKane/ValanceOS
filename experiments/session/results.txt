@@ -1,0 +1,75 @@
+None in deep                    holds          104793 states, 401789 merges audited, refused 0 times
+None in wide                    holds          198501 states, 777902 merges audited, refused 0 times
+None in quota                   holds            7390 states, 27080 merges audited, refused 7177 times
+ReuseIds in deep                caught       77 states
+    a benign race closed the session
+    [Create, FlushC, PollS, Destroy(0), Event(0)]
+ReuseIds in wide                caught       24 states
+    an ID was used twice
+    [Create, FlushC, Destroy(0), Create]
+ReuseIds in quota               caught       22 states
+    an ID was used twice
+    [Create, FlushC, Destroy(0), Create]
+DestroyedIsFatal in deep        caught       77 states
+    a benign race closed the session
+    [Create, FlushC, PollS, Destroy(0), Event(0)]
+DestroyedIsFatal in wide        caught      136 states
+    a benign race closed the session
+    [Create, FlushC, PollS, Destroy(0), Event(0)]
+DestroyedIsFatal in quota       caught       29 states
+    a benign race closed the session
+    [Create, Create, FlushC, Ping(1)]
+NoGoneAnswer in deep            caught       72 states
+    a call was never answered
+    [Create, FlushC, PollS, Ping(0), Fail(0)]
+NoGoneAnswer in wide            caught      127 states
+    a call was never answered
+    [Create, FlushC, PollS, Ping(0), Fail(0)]
+NoGoneAnswer in quota           caught       29 states
+    a call was never answered
+    [Create, Create, FlushC, Ping(1)]
+FailedAcceptsRequests in deep   caught       72 states
+    a failed object took a request
+    [Create, FlushC, PollS, Ping(0), Fail(0)]
+FailedAcceptsRequests in wide   caught      127 states
+    a failed object took a request
+    [Create, FlushC, PollS, Ping(0), Fail(0)]
+FailedAcceptsRequests in quota  unseen, same state count as the baseline
+StateGrows in deep              caught       36 states
+    a queue outgrew its limit
+    [Create, FlushC, PollS, State(0), State(0)]
+StateGrows in wide              unseen, same state count as the baseline
+StateGrows in quota             unseen, same state count as the baseline
+StateKeepsOld in deep           caught      103 states
+    the latest State never arrived
+    [Create, FlushC, PollS, State(0), State(0)]
+StateKeepsOld in wide           unseen, same state count as the baseline
+StateKeepsOld in quota          unseen, same state count as the baseline
+NoReplySlots in deep            caught      493 states
+    a call was never answered
+    [Create, FlushC, PollS, Ping(0), State(0), Event(0), Event(0)]
+NoReplySlots in wide            caught      817 states
+    a call was never answered
+    [Create, FlushC, PollS, Ping(0), State(0), Event(0), Fail(0)]
+NoReplySlots in quota           caught      986 states
+    a call was never answered
+    [Create, Create, FlushC, PollS, FlushC, PollS, Ping(0), FlushC, PollS, Event(0)]
+NoReset in deep                 caught      248 states
+    events were lost, and nobody was told
+    [Create, FlushC, PollS, Event(0), Event(0), Event(0)]
+NoReset in wide                 unseen, same state count as the baseline
+NoReset in quota                unseen, same state count as the baseline
+IgnoreFailed in deep            caught      118 states
+    events were lost, and nobody was told
+    [Create, FlushC, PollS, Fail(0), Event(0)]
+IgnoreFailed in wide            caught      166 states
+    events were lost, and nobody was told
+    [Create, FlushC, PollS, Fail(0), Event(0)]
+IgnoreFailed in quota           caught      289 states
+    a request went to an object known to have failed
+    [Create, Create, FlushC, PollS, FlushC, PollS, FlushS, PollC, Ping(1)]
+CanonForgetsReset in deep       caught    10526 states
+    one key, two futures
+    [Create, FlushC, PollS, Destroy(0), Event(0), FlushS, PollC, Event(0), FlushS, PollC, Event(0), FlushS, PollC]
+CanonForgetsReset in wide       unseen, same state count as the baseline
+CanonForgetsReset in quota      unseen, same state count as the baseline

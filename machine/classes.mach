@@ -1,0 +1,131 @@
+# Designs that exist on more than one chip. Names are the specs', and
+# docs/evidence/classes/check.py holds every offset to the spec's own tables.
+# Nvme and Ns16550 are the public standards' registers, and no spec of ours has them.
+
+# Offsets from the register window, resource 1. S linlon-vpu/01.
+class LinlonV regs LinlonRegs {
+  reg hardware_id 0x00 ro
+  reg enable 0x04 rw
+  reg ncores 0x08 ro
+  reg nlsid 0x0c ro
+  reg corelsid 0x10 ro
+  reg jobqueue 0x14 rw
+  reg irqve 0x18 ro
+  reg clkforce 0x24 rw
+  reg svnrev 0x30 ro
+  reg fuse 0x34 ro
+  reg busctrl 0x44 rw
+  reg reset 0x50 wo
+  for n in 0..4 {
+    reg ctrl{n} 0x200+{n}*0x40 rw
+    reg mmu_ctrl{n} 0x204+{n}*0x40 rw
+    reg alloc{n} 0x20c+{n}*0x40 rw
+    reg flush_all{n} 0x210+{n}*0x40 wo
+    reg sched{n} 0x214+{n}*0x40 rw
+    reg terminate{n} 0x218+{n}*0x40 rw
+    reg lirqve{n} 0x21c+{n}*0x40 rw
+    reg irqhost{n} 0x220+{n}*0x40 bell
+  }
+  params LinlonInstance AV1:bool
+  # Nothing queued and no core on any LSID. That a core field of 0xF means idle
+  # is the spec's inference, and this is the proof an unconfined Master rests on.
+  quiet quiet loan {
+    eq jobqueue 0x0f0f0f0f
+    nibbles corelsid ncores
+  }
+}
+
+# S panthor/02. Arch 12 on Sky1, so the legacy power registers, not the PWR block.
+class MaliCsf regs MaliRegs {
+  values GpuCmd {
+    SOFT_RESET 0x101
+    HARD_RESET 0x201
+    FLUSH_L2_LSC 0x3304
+  }
+  values AsCommand {
+    NOP 0
+    UPDATE 1
+    LOCK 2
+    UNLOCK 3
+    FLUSH_PT 4
+    FLUSH_MEM 5
+  }
+  reg gpu_id 0x000 ro
+  reg l2_features 0x004 ro
+  reg mmu_features 0x014 ro
+  reg as_present 0x018 ro
+  reg csf_id 0x01c ro
+  reg gpu_int_rawstat 0x020 ro
+  reg gpu_int_clear 0x024 wo
+  reg gpu_int_mask 0x028 rw
+  reg gpu_int_stat 0x02c ro
+  reg gpu_cmd 0x030 wo GpuCmd
+  reg gpu_status 0x034 ro
+  reg gpu_fault_status 0x03c ro
+  reg l2_config 0x048 rw
+  reg shader_present_lo 0x100 ro
+  reg shader_present_hi 0x104 ro
+  reg l2_present_lo 0x120 ro
+  reg l2_present_hi 0x124 ro
+  reg l2_ready_lo 0x160 ro
+  reg l2_ready_hi 0x164 ro
+  reg l2_pwron_lo 0x1a0 wo
+  reg l2_pwron_hi 0x1a4 wo
+  reg l2_pwroff_lo 0x1e0 wo
+  reg l2_pwroff_hi 0x1e4 wo
+  reg l2_pwrtrans_lo 0x220 ro
+  reg l2_pwrtrans_hi 0x224 ro
+  reg coherency_features 0x300 ro
+  reg coherency_protocol 0x304 rw
+  reg mcu_control 0x700 rw
+  reg mcu_status 0x704 ro
+  reg job_int_rawstat 0x1000 ro
+  reg job_int_clear 0x1004 wo
+  reg job_int_mask 0x1008 rw
+  reg job_int_stat 0x100c ro
+  reg mmu_int_rawstat 0x2000 ro
+  reg mmu_int_clear 0x2004 wo
+  reg mmu_int_mask 0x2008 rw
+  reg mmu_int_stat 0x200c ro
+  # AS_PRESENT says which of these exist.
+  for n in 0..8 {
+    reg as_transtab_lo{n} 0x2400+{n}*0x40 rw
+    reg as_transtab_hi{n} 0x2404+{n}*0x40 rw
+    reg as_memattr_lo{n} 0x2408+{n}*0x40 rw
+    reg as_memattr_hi{n} 0x240c+{n}*0x40 rw
+    reg as_lockaddr_lo{n} 0x2410+{n}*0x40 rw
+    reg as_lockaddr_hi{n} 0x2414+{n}*0x40 rw
+    reg as_command{n} 0x2418+{n}*0x40 wo AsCommand
+    reg as_faultstatus{n} 0x241c+{n}*0x40 ro
+    reg as_status{n} 0x2428+{n}*0x40 ro
+    reg as_transcfg_lo{n} 0x2430+{n}*0x40 rw
+    reg as_transcfg_hi{n} 0x2434+{n}*0x40 rw
+  }
+  # A window of 0x480000 has room for 64. Nothing says how many are implemented.
+  for n in 0..64 {
+    reg doorbell{n} 0x80000+{n}*0x10000 bell
+  }
+  # No register says "this has stopped reading memory". This is our inference
+  # from the suspend order, panthor/03 3.7.1: the firmware halted or disabled,
+  # the GPU idle, and the L2 that all its traffic goes through off and settled.
+  # AS_STATUS is no use here: it only says an MMU command is running.
+  quiet flushed attached {
+    among mcu_status 0x5
+    clear gpu_status 1
+    eq l2_ready_lo 0
+    eq l2_ready_hi 0
+    eq l2_pwrtrans_lo 0
+    eq l2_pwrtrans_hi 0
+  }
+}
+
+class Nvme regs NvmeRegs {
+  reg version 0x08 ro
+}
+
+class Ns16550 regs UartRegs {
+  reg data 0x00 rw
+  reg status 0x14 ro
+}
+
+class NoRegs opaque Opaque

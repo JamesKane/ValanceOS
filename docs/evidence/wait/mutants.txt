@@ -1,0 +1,14 @@
+no rotation of sleepers            caught     a_busy_session_cannot_hide_another
+told sleepers not woken            caught     every_sleeper_told_of_a_sleep_is_told_of_the_wake
+timers not limited to the turn     caught     a_timer_that_keeps_setting_itself_cannot_hold_off_a_source
+sleep ignores timers               caught     hung, 
+leeway ignored in wake             caught     leeway_lets_timers_share_a_wake
+timers fire early                  caught     timers_agree_with_a_plain_list_and_never_allocate
+no poll before sleeping            caught     hung, a_call_withdrawn_by_death_leaves_a_wake_that_blocks_nobody, a_busy_session_cannot_hold_off
+notes not validated                caught     nonsense_in_the_ring_is_dropped
+notes not armed before sleeping    caught     a_note_wakes_a_sleeping_loop_and_several_all_arrive
+a full ring doesn't coalesce       caught     a_domain_that_never_reads_holds_up_nobody
+a read note counts as unread       caught     a_note_read_can_be_posted_again
+reserved keys accepted             caught     loops_own_keys_are_refused
+serve_desk blocks on a wake        caught     hung
+uncaught: 0

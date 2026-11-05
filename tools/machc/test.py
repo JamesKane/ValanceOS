@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""machc's own controls. Each file in machine/bad has lines ending `# @bad` or
+`# @ok`, as the compile-fail cases do. The control must pass every check, and
+the bad variant must fail with the error named on its `# expect:` line."""
+import subprocess, sys, tempfile
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
+with tempfile.TemporaryDirectory() as t:
+    d = Path(t)
+    subprocess.run(["rustc", "--edition", "2024", "-O", "-o", d / "machc", ROOT / "tools/machc/machc.rs"], check=True)
+    wrong = 0
+    def variant(text, drop):
+        return "\n".join(l for l in text.splitlines() if not l.rstrip().endswith(drop)) + "\n"
+    def run(src):
+        (d / "t.mach").write_text(src)
+        p = subprocess.run([d / "machc", "--check", d / "t.mach", ROOT / "machine"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        return p.returncode, p.stdout
+    files = sorted((ROOT / "machine/bad").glob("*.mach"))
+    for f in files:
+        text = f.read_text()
+        want = next(l.split("expect:")[1].strip() for l in text.splitlines() if "expect:" in l)
+        ok_rc, ok_out = run(variant(text, "@bad"))
+        bad_rc, bad_out = run(variant(text, "@ok"))
+        r = "rejected" if ok_rc == 0 and bad_rc == 1 and want in bad_out else "WRONG"
+        if r != "rejected":
+            wrong += 1
+            print(f"{f.stem}: control rc={ok_rc} {ok_out[:90]!r} / bad rc={bad_rc} {bad_out[:90]!r}")
+    print(f"{len(files) - wrong} of {len(files)} descriptions rejected for the right reason")
+sys.exit(wrong)

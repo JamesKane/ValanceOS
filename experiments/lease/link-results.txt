@@ -1,0 +1,52 @@
+cap 1 need 1 None                holds           2885 states
+cap 1 need 1 NoFence             caught           550 states
+    stuck: producer Park 1, consumer Park 0, memory [1, 0, 1, 1]
+cap 1 need 1 NoRecheck           caught           210 states
+    stuck: producer Park 1, consumer Park 0, memory [1, 0, 1, 1]
+cap 1 need 1 NoRaise             caught           197 states
+    stuck: producer Park 1, consumer Park 0, memory [1, 0, 1, 1]
+cap 1 need 1 RaiseBeforePublish  caught           263 states
+    stuck: producer Park 1, consumer Park 0, memory [1, 0, 1, 1]
+cap 1 need 1 NoSpaceRecheck      caught           459 states
+    stuck: producer Park 1, consumer Park 1, memory [1, 1, 1, 1]
+cap 1 need 1 NoSpaceRaise        caught           441 states
+    stuck: producer Park 1, consumer Park 1, memory [1, 1, 1, 1]
+cap 2 need 1 None                holds           2768 states
+cap 2 need 1 NoFence             caught          1432 states
+    stuck: producer Park 2, consumer Park 0, memory [2, 0, 1, 1]
+cap 2 need 1 NoRecheck           caught           395 states
+    stuck: producer Park 2, consumer Park 0, memory [2, 0, 1, 1]
+cap 2 need 1 NoRaise             caught           323 states
+    stuck: producer Park 2, consumer Park 0, memory [2, 0, 1, 1]
+cap 2 need 1 RaiseBeforePublish  caught           609 states
+    stuck: producer Park 2, consumer Park 0, memory [2, 0, 1, 1]
+cap 2 need 1 NoSpaceRecheck      caught          1181 states
+    stuck: producer Park 2, consumer Park 2, memory [2, 2, 1, 1]
+cap 2 need 1 NoSpaceRaise        caught          1077 states
+    stuck: producer Park 2, consumer Park 2, memory [2, 2, 1, 1]
+cap 2 need 2 None                holds           1073 states
+cap 2 need 2 NoFence             caught           496 states
+    stuck: producer Park 2, consumer Park 0, memory [2, 0, 1, 1]
+cap 2 need 2 NoRecheck           caught           173 states
+    stuck: producer Park 2, consumer Park 0, memory [2, 0, 1, 1]
+cap 2 need 2 NoRaise             caught           166 states
+    stuck: producer Park 2, consumer Park 0, memory [2, 0, 1, 1]
+cap 2 need 2 RaiseBeforePublish  caught           222 states
+    stuck: producer Park 2, consumer Park 0, memory [2, 0, 1, 1]
+cap 2 need 2 NoSpaceRecheck      caught           603 states
+    stuck: producer Park 2, consumer Park 2, memory [2, 2, 1, 1]
+cap 2 need 2 NoSpaceRaise        caught           482 states
+    stuck: producer Park 2, consumer Park 2, memory [2, 2, 1, 1]
+cap 3 need 2 None                holds           1127 states
+cap 3 need 2 NoFence             caught           550 states
+    stuck: producer Park 2, consumer Park 0, memory [2, 0, 1, 1]
+cap 3 need 2 NoRecheck           caught           203 states
+    stuck: producer Park 2, consumer Park 0, memory [2, 0, 1, 1]
+cap 3 need 2 NoRaise             caught           196 states
+    stuck: producer Park 2, consumer Park 0, memory [2, 0, 1, 1]
+cap 3 need 2 RaiseBeforePublish  caught           255 states
+    stuck: producer Park 2, consumer Park 0, memory [2, 0, 1, 1]
+cap 3 need 2 NoSpaceRecheck      caught           642 states
+    stuck: producer Park 2, consumer Park 2, memory [2, 2, 1, 1]
+cap 3 need 2 NoSpaceRaise        caught           572 states
+    stuck: producer Park 2, consumer Park 2, memory [2, 2, 1, 1]

@@ -1,0 +1,25 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  supply always power root
+  supply a power by srv through ctl
+  instance ctl {
+    regs 0x1000000 0x1000
+    needs always
+    domain srv
+  }
+  # expect: could never give memory back
+  class K regs KRegs {
+    reg r 0 ro
+    quiet idle loan { # @ok
+      set r 1 # @ok
+    } # @ok
+  }
+  instance x class K type X {
+    regs 0x6000000 0x1000
+    master own
+    sees Clean observed the board
+    needs a
+  }
+}
