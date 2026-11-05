@@ -47,7 +47,8 @@ Things nobody has designed yet, in rough order of how soon they bite.
 | `Loop` has no completion rings or executor yet (C.11). Completions are a Signal and the program's own ring | M2 | C.12 |
 | An unhandled `interrupt` or `hangup` doesn't end the domain yet (R.11): `qos` has no exit | M1 | R.11 |
 | A per-client limit on a server's table, so a full table can't block other callers | M1 | `kernel/04` |
-| The rest of each chip in `machc`, and the kernel manifest | M1 | qOS 06 |
+| The rest of Q8B and K3 in `machc`, and their manifests | M1 | qOS 06 |
+| Sky1's manifest: real budgets, the image format (Q-17), and who serves each Endpoint | M1 | `kernel/06` |
 | Device manager interfaces, and how PCIe enumeration meets the supply server | M3 | G.8 |
 | Boot image contents and size | M4 | G.0 |
 | Whole-system suspend in the Lease checker | M7 | G.22 |

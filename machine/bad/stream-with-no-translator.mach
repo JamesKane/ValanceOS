@@ -1,0 +1,21 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  coverage complete
+  supply always power root
+  domain d as G top {
+    budget 0
+    image pending
+  }
+  # expect: instance x: streams, but not through a translator
+  instance x {
+    regs 0x1000000 0x1000
+    master own
+    needs always
+    domain d
+    lines none
+    streams 7 # @bad
+    source S test
+  }
+}

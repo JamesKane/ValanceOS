@@ -1,0 +1,12 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  coverage complete
+  supply always power root
+  # expect: domain d has no budget
+  domain d as G top {
+    budget 0 # @ok
+    image pending
+  }
+}

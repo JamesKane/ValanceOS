@@ -4,11 +4,16 @@ machine t {
   limit parents 2
   coverage complete
   supply always power root
+  domain d as G top {
+    budget 0
+    image pending
+  }
   block a 0x1000000 0x1000
   # expect: unclaimed a: x claims it
   instance x {
     regs 0x1000000 0x1000
     needs always
+    lines none
     domain d
     source S test
   }

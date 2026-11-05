@@ -83,7 +83,7 @@ Each entry says how it fits the existing object model. None adds a thirteenth ob
 | Q-19 | **Wake one thread cheaply** on a contended lock. `Signal::raise` exists. Measure parking on a Signal first, and ask for a futex-like call only if that's too slow (C.15) | `Mutex`, `std` | High | Needs Q-5 |
 | Q-20 | **Discovered devices.** `Window<C>` and `Found<'id>` exist, but only `genesis` makes one. A bus server needs `stream_mint`, `line_mint` and `window_mint`, and MSI as Lines. A Line isn't yet in the checker (04, Open) | NVMe, NICs, USB (G.8) | **Blocking** for real hardware | Already in the call table |
 | Q-21 | **Memory pressure.** A Signal, and a read of budget and use | Store cache (S.24), pools | Medium | Budget is already on the Domain |
-| Q-22 | **Entropy at boot.** A seed in the manifest | TLS, ASLR | High | Waits on the manifest |
+| Q-22 | **Entropy at boot.** A seed in the image, not the manifest, which is generated source and the same on every board | TLS, ASLR | High | Waits on the image format |
 | Q-23 | **Trace and PMU** | G.21 | Low | |
 | Q-24 | **Cacheable CPU-shared Memory, and a ring over it.** **Designed and tested:** `Memory<R, Shared>` and `Link`. Ring leaves the kernel's objects, which closes CDS D-15 | Sessions, so everything (A.7) | Done | 04 |
 | Q-25 | **Parents in the manifest.** **Designed and tested:** `under` and `top`, `DOMAINS`, generated `Child` capabilities, checked by `machc` (06) | Supervision | Done | 06 |
@@ -124,7 +124,7 @@ Only facts were taken, and only a handful. But the clean-room process exists so 
 In order.
 
 1. `vcore::session`: CDS §6 on `Link`, `WaitSet` and capability calls. **Measured on the fake kernel, 2026-11-05:** opens, calls, deposits, deaths and a lying peer (`lib/vcore/tests/session.rs`), and `session-check`. `vcore::wait::Loop` (C.12) runs above it. Left: what an open can make a service fund (V-23), and completions (C.11).
-2. `machc`: every block of Sky1 is now claimed, or says why not (`kernel/06`). Its classes are written out from their specs, and their offsets are checked against them. Left: the 12 blocks with no spec, the other two chips, and the rest of the manifest (qOS 06).
+2. `machc`: every block of Sky1 is now claimed, or says why not (`kernel/06`). Its classes are written out from their specs, and their offsets are checked against them. Sky1 has a kernel manifest, checked twice (`kernel/06`). Left: the 12 blocks with no spec, the other two chips, and in the manifest budgets, images and Endpoint servers.
 3. `qk-core` from `experiments/lease`, booted on QEMU.
 4. The address-space group (Q-15 to Q-18), with Q-12 and Q-14, for M2.
 5. Q-13's design and checker.

@@ -1,0 +1,27 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  coverage complete
+  supply always power root
+  domain d as G top {
+    budget 0
+    image pending
+  }
+  # expect: line 40: x and y
+  instance x {
+    regs 0x1000000 0x1000
+    needs always
+    domain d
+    lines 40
+    source S test
+  }
+  instance y {
+    regs 0x2000000 0x1000
+    needs always
+    domain d
+    lines 40 # @bad
+    lines 41 # @ok
+    source S test
+  }
+}

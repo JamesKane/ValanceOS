@@ -6,7 +6,8 @@ Machine descriptions in, checked Rust and reports out. No dependencies.
     python3 tools/machc/test.py      # machc's own controls
 
 `experiments/shape/build.sh` builds and runs it, and a failed check fails the
-build. It writes `classes.rs`, one crate per chip, and one report per chip.
+build. It writes `classes.rs`, one crate per chip, one report per chip, and a
+kernel manifest for each chip that's `coverage complete`.
 
 | Path | Is |
 |---|---|

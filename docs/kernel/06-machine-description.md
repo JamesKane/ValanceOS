@@ -15,7 +15,7 @@ riscv64, and everything that passed before still passes.
 | Sim, and hostile-number tests | pass |
 | Trust facts against the hand-written crates | identical, plus Sky1's three other DPUs |
 | Hot path with `ret` | aarch64 8 (C 9), riscv64 8 (C 8) |
-| Bad descriptions | 29 of 29 rejected for the right reason, each with a passing control |
+| Bad descriptions | 37 of 37 rejected for the right reason, each with a passing control |
 | Verbatim Rust | 12 lines, all on the Q8B |
 
 The trust row matters most. A dropped `Confined` might fail no test, so every
@@ -68,6 +68,8 @@ Four things are deliberate:
 | Domain tree | domains | not one top, no parent, an unknown parent, a cycle, deeper than 8, or a parent with no `Own<CanSpawn>` |
 | Timers | timers | one that stops in an idle state with none always on |
 | Coverage | **every block**, on a chip that says `coverage complete` | a block nobody claims, an `unclaimed` block that's claimed or doesn't exist or gives no reason, a window with no `source` |
+| Stated in full | a chip that says `coverage complete` | an instance in a domain with no block, a window silent about its lines, a domain with no budget or image, a budget with no `Own` |
+| Lines and streams | every instance that states them | a line with two owners, a stream used twice on a translator, or streams on what isn't behind one |
 
 **Overlap and coverage are the only checks that cover a whole chip.** The rest run
 on the instances each chip describes, out of 46, 284 and 172 distinct blocks. So a
@@ -141,6 +143,42 @@ A mistyped offset passes every other check, as a mistyped address would, so
 `docs/evidence/classes/check.py` looks up each of the 247 registers in the spec's
 own tables. `mutants.py` beside it breaks the classes 18 ways, and each is caught.
 
+## The manifest
+
+What the kernel builds at boot, for a chip that's stated in full: domains, supplies,
+instances and grants, in `runtime/manifest`. It's plain `static` data linked into the
+kernel, so nothing parses it. A manifest with holes in it would be believed, so
+`machc` writes one only for a `coverage complete` chip, which today means Sky1:
+11 domains, 45 supplies, 46 instances and 26 grants.
+
+**Slots have one source.** `Grants::take` hard-codes slot numbers, so `port(2)` is only
+true if the kernel put that port in slot 2. `machc` works out each domain's grants
+once and writes both from that list, and `experiments/manifest` reads the slots back
+out of the generated Rust and compares them.
+
+**`Manifest::validate` doesn't trust `machc`.** It's a second statement of the rules on
+the finished tables, with no heap, for the kernel to run at boot. Its tests break each
+rule in the real Sky1 tables, and `docs/evidence/manifest/mutants.py` breaks the
+description and the generator 13 ways.
+
+Interrupt lines are GIC SPI numbers, and SPI and GSIV differ by 32 and sit side by
+side in the spec tables. `check.py` holds each of the 34 lines to the number in its
+own instance's row. Stream IDs have no such check: the tests pin a sample.
+
+Not done yet:
+
+- **Budgets are provisional.** Nothing says what a domain needs.
+- **8 of 11 images are `pending`,** and what an image is isn't stated (Q-17). The
+  manifest names an image and contains none.
+- **Endpoints have no server.** The 4 `Endpoint` grants name a protocol, but a
+  description doesn't say who serves one, so the kernel couldn't connect them.
+- **Untyped instances have no address.** Windows of instances with no class aren't
+  placed, because nothing maps them yet.
+- **Entropy (Q-22).** A seed can't be in generated source, because it would be
+  the same on every board. It belongs to the image, so it waits for that format.
+- **Nothing consumes this.** No kernel builds from it yet, and `validate` has only
+  run on the host.
+
 ## What the reports say
 
 Each chip gets a report: confinement, the trusted base, each supply's depth and
@@ -182,13 +220,11 @@ checked against `advance` at this scale.
 - **Levels aren't described.** A rail's levels are a note.
 - **`observed` is free text.** The check is that a source is named, not that it
   says what's claimed.
-- **The manifest is only a tree so far.** It emits `Grants` and `DOMAINS`, parents
-  first, and each parent's `Child` capabilities. Budgets, images and the rest
-  aren't emitted. Most of what an instance's `domain` names has no `domain` block
-  yet, so the tree covers only those that do.
+- **The manifest isn't finished.** See The manifest.
 - **A check only covers what it was written for.** `machc`'s own controls show
   each check can fail. They don't show the list is complete.
 
 ## Next
 
-The rest of the kernel manifest, then `qk-core` from `experiments/lease`, under QEMU. Q8B and K3 can follow Sky1 to `coverage complete`.
+`qk-core` from `experiments/lease`, under QEMU, building from this manifest. It will
+need the image format, and Endpoint servers in the description. Q8B and K3 can follow Sky1 to `coverage complete`.

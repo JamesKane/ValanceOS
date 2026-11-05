@@ -51,6 +51,7 @@ machine sky1 {
     needs always
     domain power
     source S sky1-soc/01 1.3
+    lines none
   }
   # A pair of one-way mailboxes, each with its message page at the front.
   instance mbox_pm {
@@ -58,36 +59,42 @@ machine sky1 {
     needs always
     domain power
     source S sky1-soc/01 1.1
+    lines 363
   }
   instance shmem_pm {
     regs 0x06590000 0x80
     needs always
     domain power
     source S sky1-soc/01 1.2
+    lines none
   }
   instance mbox_pm_rx {
     regs 0x065a0080 0xff80
     needs always
     domain power
     source S sky1-soc/01 1.1
+    lines 359
   }
   instance shmem_pm_rx {
     regs 0x065a0000 0x80
     needs always
     domain power
     source S sky1-soc/01 1.2
+    lines none
   }
   instance rst_s5 {
     regs 0x16000000 0x1000
     needs always
     domain power
     source S sky1-soc/02 2.1
+    lines none
   }
   instance rst_fch {
     regs 0x04160000 0x100
     needs fch
     domain power
     source S sky1-soc/02 2.1
+    lines none
   }
   instance acpi_engine {
     needs always
@@ -98,6 +105,7 @@ machine sky1 {
     needs gpu_on
     domain power
     source S panthor/11
+    lines none
   }
 
   instance smmu_mmhub {
@@ -105,12 +113,14 @@ machine sky1 {
     translator
     needs pd_mmhub_smmu
     source S linlon-dpu/08
+    lines unknown
   }
   instance smmu_pcie {
     regs 0x0b010000 0x20000
     translator
     needs always
     source V board notes
+    lines unknown
   }
 
   # The GCU only, S linlon-dpu/02 2.3. Everything else on a DPU sits in 0x200
@@ -153,6 +163,8 @@ machine sky1 {
       needs pd_dpu{n} aclk{n}
       domain display
       source S linlon-dpu/08
+      lines 316+{n}*2
+      streams {n}*6 {n}*6+1 {n}*6+3 {n}*6+4 {n}*6+5
     }
   }
 
@@ -163,6 +175,7 @@ machine sky1 {
     needs gpu_ready
     domain display
     source S panthor/11
+    lines 237 238 239
   }
   instance vpu class LinlonV type Vpu {
     regs 0x14230000+0x10000 0x10000
@@ -172,6 +185,7 @@ machine sky1 {
     needs pd_vpu
     domain video
     source S linlon-vpu/00
+    lines 326
   }
   instance npu {
     regs 0x14260000 0x10000
@@ -179,6 +193,8 @@ machine sky1 {
     needs pd_npu
     domain ai
     source S zhouyi-npu/00
+    lines 327
+    streams 0x1e
   }
   instance pcie {
     master through via smmu_pcie
@@ -199,6 +215,7 @@ machine sky1 {
       needs i2c_clk{n} i2c_rst{n}
       domain bus
       source S sky1-peripherals/02
+      lines 286+{n}
     }
   }
   for n in 0..2 {
@@ -207,6 +224,7 @@ machine sky1 {
       needs spi_clk{n} spi_rst{n}
       domain bus
       source S sky1-peripherals/03
+      lines 294+{n}
     }
   }
   for n in 0..4 {
@@ -215,6 +233,7 @@ machine sky1 {
       needs gpio_clk gpio_rst
       domain bus
       source S sky1-peripherals/01
+      lines 304+{n}
     }
   }
   for n in 0..3 {
@@ -223,6 +242,7 @@ machine sky1 {
       needs always
       domain bus
       source S sky1-peripherals/01
+      lines 372+{n}
     }
   }
   instance pinctrl {
@@ -230,12 +250,14 @@ machine sky1 {
     needs fch
     domain bus
     source S sky1-peripherals/05
+    lines none
   }
   instance pinctrl_s5 {
     regs 0x16007000 0x1000
     needs always
     domain bus
     source S sky1-peripherals/05
+    lines none
   }
   # No spec says whether this reaches memory through an SMMU, so it's unknown,
   # and the report says unconfined. That's the claim that can be defended.
@@ -245,12 +267,14 @@ machine sky1 {
     needs dma_clk dma_rst
     domain bus
     source S sky1-audio/03 3.2
+    lines 303
   }
   instance audio_cru {
     regs 0x07110000 0x10000
     needs pd_audio audio_noc
     domain audio
     source S sky1-audio/01
+    lines none
   }
 
   # Other processors' mailboxes. The spec states no clock or reset for them.
@@ -259,14 +283,24 @@ machine sky1 {
       regs 0x05060000+{n}*0x10000 0x10000
       needs always
       domain security
+      lines 378+{n}
       source S sky1-soc/01 1.1
     }
-    instance mbox_sfh{n} {
-      regs 0x08090000+{n}*0x10000 0x10000
-      needs always
-      domain sensors
-      source S sky1-soc/01 1.1
-    }
+  }
+  # Here the receiving half has the lower address and the higher line.
+  instance mbox_sfh_rx {
+    regs 0x08090000 0x10000
+    needs always
+    domain sensors
+    lines 391
+    source S sky1-soc/01 1.1
+  }
+  instance mbox_sfh_tx {
+    regs 0x080a0000 0x10000
+    needs always
+    domain sensors
+    lines 390
+    source S sky1-soc/01 1.1
   }
 
   # In the map, with no clean spec yet. Each is a job for the dirty room, and
@@ -304,10 +338,17 @@ machine sky1 {
     offer Ready
   }
 
+  # Budgets are provisional, and in the units kernel/04 counts objects in. Nothing
+  # yet says what a domain needs. An image of `pending` hasn't been written, and
+  # the kernel can't start it. Domains with no Own can't spend, so have no budget.
   domain root as RootGrants top {
+    budget 256
+    image pending
     own own CanSpawn
   }
   domain display as Grants under root {
+    budget 256
+    image drv_dpu
     own own CanSpawn
     dpu port Dpu4
     other port Dpu3
@@ -321,10 +362,45 @@ machine sky1 {
     arrival received Dpu4
   }
   domain power as PowerGrants under root {
+    budget 0
+    image srv_power
     gpu seq Gpu Off
     smc endpoint ScmiSmc
     mbox endpoint ScmiMbox
     acpi endpoint Acpi
+  }
+  domain video as VideoGrants under root {
+    budget 0
+    image drv_vpu
+    vpu port Vpu
+  }
+  domain ai as AiGrants under root {
+    budget 0
+    image pending
+  }
+  domain storage as StorageGrants under root {
+    budget 0
+    image pending
+  }
+  domain usb as UsbGrants under root {
+    budget 0
+    image pending
+  }
+  domain bus as BusGrants under root {
+    budget 0
+    image pending
+  }
+  domain audio as AudioGrants under root {
+    budget 0
+    image pending
+  }
+  domain security as SecurityGrants under root {
+    budget 0
+    image pending
+  }
+  domain sensors as SensorGrants under root {
+    budget 0
+    image pending
   }
 
   idle wfi exit-us 0

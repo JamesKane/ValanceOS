@@ -1,0 +1,20 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  coverage complete
+  supply always power root
+  domain d as G top {
+    budget 0
+    image pending
+  }
+  # expect: instance x: no domain video
+  instance x {
+    regs 0x1000000 0x1000
+    needs always
+    domain d # @ok
+    domain video # @bad
+    lines none
+    source S test
+  }
+}

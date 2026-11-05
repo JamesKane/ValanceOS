@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Holds every register in a class to the spec's own table. A mistyped offset
-passes every other check, as a mistyped address would, so nothing here trusts
-what was typed: each name is looked up in the spec and the offsets compared.
+"""Holds every register in a class, and every interrupt line in sky1.mach, to the
+spec's own tables. A mistyped offset or line passes every other check, as a
+mistyped address would, so nothing here trusts what was typed.
 
     python3 docs/evidence/classes/check.py [machine-dir]
 
@@ -95,5 +95,57 @@ for name, off, raw in regs(classes, "MaliCsf"):
     elif base.upper() in mali: compare("MaliCsf", name, off, mali[base.upper()][1] + extra)
     else: say("MaliCsf", name, "not in the spec's tables")
 
-print(f"{checked} registers compared with their specs, {wrong} wrong")
+# Lines. SPI and GSIV differ by 32 and sit side by side in these tables, so a line
+# has to be stated as an SPI in the spec for its instance, not just appear there.
+def inst_rows():
+    """(name, base, lines, source) with `for` loops expanded."""
+    out, loop, cur = [], None, None
+    for l in sky1.splitlines():
+        f = l.split(" #")[0].split()
+        if f[:1] == ["for"] and len(f) >= 4: loop = int(f[3].split("..")[1])
+        elif f[:1] == ["instance"]: cur = {"name": f[1], "loop": loop}
+        elif cur and f[:1] == ["regs"]: cur["regs"] = f[1]
+        elif cur and f[:1] == ["lines"]: cur["lines"] = f[1:]
+        elif cur and f[:1] == ["source"]: cur["source"] = f[2]
+        elif f[:1] == ["}"]:
+            if cur:
+                for n in range(cur["loop"] or 1):
+                    if "regs" in cur and cur.get("lines", ["none"])[0] not in ("none", "unknown"):
+                        sub = lambda x: x.replace("{n}", str(n))
+                        out.append((sub(cur["name"]), eval(sub(cur["regs"])), [eval(sub(x)) for x in cur["lines"]], cur["source"]))
+                cur = None
+            else: loop = None
+    return out
+
+lines_checked = 0
+for name, base, nums, source in inst_rows():
+    d, n_ = source.split("/")
+    spec = next((SPECS / d).glob(n_ + "*")).read_text().splitlines()
+    # A mailbox's registers start 0x80 in, and the spec gives the page.
+    page = base & ~0xfff
+    forms = [f"0x{b:08x}" for b in (base, page)] + [f"0x{b >> 16:04x}_{b & 0xffff:04x}" for b in (base, page)]
+    stated = []
+    for l in spec:
+        cells = l.lower().split("|")
+        for i, c in enumerate(cells):
+            if not any(f in c for f in forms): continue
+            # In the cell with the base, or the first number-only cell after it.
+            if m := re.search(r"spi (\d+)", c): stated.append(int(m[1]))
+            else:
+                for later in cells[i + 1:]:
+                    if m := re.fullmatch(r"\s*(\d+)(?:\s*/\s*\d+)?\s*", later):
+                        stated.append(int(m[1]))
+                        break
+    for n in nums:
+        lines_checked += 1
+        if stated:
+            if n not in stated:
+                wrong += 1
+                print(f"{name}: line {n}, and {source} says {stated}")
+        # No row ties a number to this base, so it has to be called an SPI at least.
+        elif not any(re.search(rf"SPI\W{{0,3}}{n}\b", l) or re.search(rf"SPI / .*\b[A-Z]+ {n} /", l) for l in spec):
+            wrong += 1
+            print(f"{name}: line {n} isn't an SPI in {source}")
+
+print(f"{checked} registers and {lines_checked} lines compared with their specs, {wrong} wrong")
 sys.exit(1 if wrong else 0)

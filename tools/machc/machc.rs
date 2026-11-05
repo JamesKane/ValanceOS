@@ -108,6 +108,8 @@ struct Instance {
     translator: bool, group: bool, sees: Vec<String>, observed: Option<String>, snoops: bool,
     within: Option<String>, addr_or: Option<u64>, params: Vec<(String, String)>,
     id: u32, va: u64, source: Option<String>,
+    /// `None` until stated. Empty is stated: `lines none`.
+    lines: Option<Vec<u64>>, lines_unknown: bool, streams: Vec<u64>,
 }
 
 #[derive(Default)]
@@ -228,6 +230,12 @@ fn read_chip(nodes: &[Node], maps: &Path) -> Chip {
                         "addr-or" => x.addr_or = Some(num(&f[1]).unwrap()),
                         "param" => x.params.push((f[1].clone(), f[2].clone())),
                         "source" => x.source = Some(f[1..].join(" ")),
+                        "lines" => match f[1].as_str() {
+                            "none" => x.lines = Some(vec![]),
+                            "unknown" => { x.lines = Some(vec![]); x.lines_unknown = true }
+                            _ => x.lines = Some(f[1..].iter().map(|n| num(n).unwrap()).collect()),
+                        },
+                        "streams" => x.streams = f[1..].iter().map(|n| num(n).unwrap()).collect(),
                         o => panic!("line {}: unknown in instance: {o}", a.line),
                     }
                 }
@@ -321,6 +329,33 @@ fn check(c: &Chip, classes: &[Class]) -> Vec<String> {
         }
         for i in c.instances.iter().filter(|i| i.size > 0) {
             if i.source.is_none() { e.push(format!("instance {} has no source", i.name)) }
+            if i.lines.is_none() { e.push(format!("instance {} doesn't say its lines", i.name)) }
+        }
+        // What the kernel builds has to be stated in full.
+        for i in &c.instances {
+            if let Some(d) = &i.domain { if !c.domains.iter().any(|k| &k.head[1] == d) { e.push(format!("instance {}: no domain {d}", i.name)) } }
+        }
+        for d in &c.domains {
+            let budget = d.kids.iter().find(|k| k.head[0] == "budget");
+            if budget.is_none() { e.push(format!("domain {} has no budget", d.head[1])) }
+            if !d.kids.iter().any(|k| k.head[0] == "image") { e.push(format!("domain {} has no image", d.head[1])) }
+            let spends = budget.is_some_and(|b| num(&b.head[1]).unwrap() > 0);
+            if spends && !d.kids.iter().any(|k| k.head.get(1).map(String::as_str) == Some("own")) { e.push(format!("domain {} has a budget and no Own", d.head[1])) }
+        }
+    }
+
+    // A line has one owner, and a stream one Master on its translator.
+    let mut lines: BTreeMap<u64, &str> = BTreeMap::new();
+    for i in &c.instances {
+        for l in i.lines.iter().flatten() {
+            if let Some(o) = lines.insert(*l, &i.name) { e.push(format!("line {l}: {o} and {}", i.name)) }
+        }
+    }
+    let mut streams: BTreeMap<(&str, u64), &str> = BTreeMap::new();
+    for i in &c.instances {
+        if !i.streams.is_empty() && i.master.as_deref() != Some("through") { e.push(format!("instance {}: streams, but not through a translator", i.name)) }
+        for s in &i.streams {
+            if let Some(o) = streams.insert((i.via.as_deref().unwrap_or(""), *s), &i.name) { e.push(format!("stream {s}: {o} and {}", i.name)) }
         }
     }
 
@@ -495,6 +530,8 @@ fn report(c: &Chip, classes: &[Class]) -> String {
         for (n, why) in &c.unclaimed { let _ = writeln!(o, "| {n} | {why} |"); }
         let _ = writeln!(o);
     }
+    let unknown: Vec<&str> = c.instances.iter().filter(|i| i.lines_unknown).map(|i| i.name.as_str()).collect();
+    if !unknown.is_empty() { let _ = writeln!(o, "Interrupt lines not known: {}.\n", unknown.join(", ")); }
     let _ = writeln!(o, "## Confinement (rule 9)\n\n| Master | Path | Confined | Trusted base |\n|---|---|---|---|");
     for i in c.instances.iter().filter(|i| i.master.is_some()) {
         let conf = c.confined(i);
@@ -702,8 +739,24 @@ fn emit_chip(c: &Chip, classes: &[Class]) -> String {
     for s in &c.sequences { emit_sequence(&mut o, s); }
     for l in &c.glue { let _ = writeln!(o, "{l}"); }
     let _ = writeln!(o);
-    // The kernel's half of the manifest: who is whose parent. Parents first,
-    // so the kernel can build in one pass.
+    let order = domain_order(c);
+    let list: Vec<String> = order.iter().map(|d| format!("(\"{}\", {})", d.head[1],
+        parent_of(d).map_or("None".to_string(), |p| format!("Some(\"{p}\")")))).collect();
+    let _ = writeln!(o, "/// Domains and their parents, parents first.\npub const DOMAINS: &[(&str, Option<&str>)] = &[{}];\n", list.join(", "));
+    for (d, list) in c.domains.iter().zip(all_grants(c)) {
+        let name = &d.head[3];
+        let (mut fields, mut init) = (String::new(), String::new());
+        for g in &list {
+            let _ = writeln!(fields, "    pub {}: {},", g.field, g.ty);
+            let _ = writeln!(init, "                {}: {},", g.field, g.val);
+        }
+        let _ = writeln!(o, "pub struct {name} {{\n{fields}}}\nimpl {name} {{\n    /// # Safety\n    /// Call once, from the start-up stub, in the image this was generated for.\n    pub unsafe fn take() -> {name} {{\n        use qos::genesis::*;\n        unsafe {{\n            {name} {{\n{init}            }}\n        }}\n    }}\n}}\n");
+    }
+    o
+}
+
+/// Parents first, so the kernel can build in one pass.
+fn domain_order(c: &Chip) -> Vec<&Node> {
     let mut order: Vec<&Node> = c.domains.iter().filter(|d| parent_of(d).is_none()).collect();
     let mut i = 0;
     while i < order.len() {
@@ -711,55 +764,114 @@ fn emit_chip(c: &Chip, classes: &[Class]) -> String {
         order.extend(c.domains.iter().filter(|k| parent_of(k) == Some(name.as_str())));
         i += 1;
     }
-    let list: Vec<String> = order.iter().map(|d| format!("(\"{}\", {})", d.head[1],
-        parent_of(d).map_or("None".to_string(), |p| format!("Some(\"{p}\")")))).collect();
-    let _ = writeln!(o, "/// Domains and their parents, parents first.\npub const DOMAINS: &[(&str, Option<&str>)] = &[{}];\n", list.join(", "));
+    order
+}
+
+/// One field of a `Grants`, and what the kernel puts in its slot. `what` is
+/// `None` for what isn't a capability: a typestate value, or a constant.
+struct G { field: String, ty: String, val: String, slot: u32, what: Option<GrantIs> }
+enum GrantIs { Own(bool), Port(String), Memory(u64), Buffer(u64, u64), Ring(u64, u64), Endpoint(String), Window(u64), Received(String), Child(String) }
+
+/// The one place slots are handed out. `Grants::take` and the manifest are both
+/// written from this, so a driver's `port(2)` is what the kernel put in slot 2.
+fn all_grants(c: &Chip) -> Vec<Vec<G>> {
     let mut va = 0x5_0000_0000u64;
+    let mut all = vec![];
     for d in &c.domains {
-        let name = &d.head[3];
-        let mut fields = String::new();
-        let mut init = String::new();
+        let mut out = vec![];
         let mut slot = 0;
-        for g in &d.kids {
+        for g in d.kids.iter().filter(|k| !matches!(k.head[0].as_str(), "budget" | "image")) {
             let (f, kind) = (&g.head[0], g.head[1].as_str());
             slot += 1;
-            let (ty, val) = match kind {
-                "own" => (format!("Own<{}>", g.head[2]), format!("own({slot})")),
-                "port" => (format!("SupplyPort<{}>", g.head[2]), format!("port({slot})")),
-                "memory" => (format!("Memory<Full, {}>", g.head[2]), format!("memory({slot}, {})", num(&g.head[3]).unwrap())),
+            let (ty, val, what) = match kind {
+                "own" => (format!("Own<{}>", g.head[2]), format!("own({slot})"), Some(GrantIs::Own(g.head[2] == "CanSpawn"))),
+                "port" => (format!("SupplyPort<{}>", g.head[2]), format!("port({slot})"), Some(GrantIs::Port(g.head[2].clone()))),
+                "memory" => { let w = num(&g.head[3]).unwrap(); (format!("Memory<Full, {}>", g.head[2]), format!("memory({slot}, {w})"), Some(GrantIs::Memory(w))) }
                 "buffer" => {
                     let w = num(&g.head[2]).unwrap();
-                    let v = (format!("Buffer<Cached>"), format!("buffer({slot}, {va:#x}, {w})"));
+                    let v = ("Buffer<Cached>".to_string(), format!("buffer({slot}, {va:#x}, {w})"), Some(GrantIs::Buffer(w, va)));
                     va += (w * 4).max(0x1000_0000);
                     v
                 }
                 "ring" => {
-                    let v = (format!("Ring<{}>", g.head[2]), format!("ring({va:#x}, {})", num(&g.head[3]).unwrap()));
+                    let n = num(&g.head[3]).unwrap();
+                    let v = (format!("Ring<{}>", g.head[2]), format!("ring({va:#x}, {n})"), Some(GrantIs::Ring(n, va)));
                     va += 0x1000_0000;
                     v
                 }
-                "endpoint" => (format!("Endpoint<{}>", g.head[2]), format!("endpoint({slot})")),
+                "endpoint" => (format!("Endpoint<{}>", g.head[2]), format!("endpoint({slot})"), Some(GrantIs::Endpoint(g.head[2].clone()))),
                 "window" => {
-                    let v = (format!("Window<{}>", g.head[2]), format!("window({slot}, {va:#x})"));
+                    let v = (format!("Window<{}>", g.head[2]), format!("window({slot}, {va:#x})"), Some(GrantIs::Window(va)));
                     va += 0x1000_0000;
                     v
                 }
-                "received" => ("Received".into(), format!("received({slot}, {})", c.by_ty(&g.head[2]).unwrap().id)),
-                "seq" => (format!("{}<{}>", g.head[2], g.head[3]), format!("{}()", g.head[2].to_lowercase())),
-                "value" => (g.head[2].clone(), g.head[3..].join(" ")),
+                "received" => ("Received".into(), format!("received({slot}, {})", c.by_ty(&g.head[2]).unwrap().id), Some(GrantIs::Received(g.head[2].clone()))),
+                "seq" => (format!("{}<{}>", g.head[2], g.head[3]), format!("{}()", g.head[2].to_lowercase()), None),
+                "value" => (g.head[2].clone(), g.head[3..].join(" "), None),
                 o => panic!("grant {o}"),
             };
-            let _ = writeln!(fields, "    pub {f}: {ty},");
-            let _ = writeln!(init, "                {f}: {val},");
+            out.push(G { field: f.clone(), ty, val, slot, what });
         }
         // Only a parent can kill, so a parent is handed its children here.
         for k in c.domains.iter().filter(|k| parent_of(k) == Some(d.head[1].as_str())) {
             slot += 1;
-            let _ = writeln!(fields, "    pub child_{}: Child,", k.head[1]);
-            let _ = writeln!(init, "                child_{}: child({slot}),", k.head[1]);
+            out.push(G { field: format!("child_{}", k.head[1]), ty: "Child".into(), val: format!("child({slot})"), slot, what: Some(GrantIs::Child(k.head[1].clone())) });
         }
-        let _ = writeln!(o, "pub struct {name} {{\n{fields}}}\nimpl {name} {{\n    /// # Safety\n    /// Call once, from the start-up stub, in the image this was generated for.\n    pub unsafe fn take() -> {name} {{\n        use qos::genesis::*;\n        unsafe {{\n            {name} {{\n{init}            }}\n        }}\n    }}\n}}\n");
+        all.push(out);
     }
+    all
+}
+
+/// What the kernel builds. Only for a chip that's stated in full: a manifest with
+/// holes in it is worse than none, because the kernel would believe it.
+fn emit_manifest(c: &Chip) -> String {
+    let order = domain_order(c);
+    let dom = |n: &str| order.iter().position(|d| d.head[1] == n).unwrap_or_else(|| panic!("no domain {n}"));
+    let inst = |n: &str| c.instances.iter().position(|i| i.name == n).unwrap_or_else(|| panic!("no instance {n}"));
+    let sup = |n: &str| c.supplies.iter().position(|s| s.name == n).unwrap_or_else(|| panic!("no supply {n}"));
+    let list = |v: Vec<String>| format!("&[{}]", v.join(", "));
+    let opt = |x: Option<usize>| x.map_or("None".to_string(), |i| format!("Some({i})"));
+    let mut o = format!("// Generated by machc from machine/{}.mach. Do not edit.\nuse manifest::*;\n\npub static MANIFEST: Manifest = Manifest {{\n    chip: \"{}\",\n    domains: &[\n", c.name, c.name);
+    for d in &order {
+        let budget = d.kids.iter().find(|k| k.head[0] == "budget").map_or(0, |k| num(&k.head[1]).unwrap());
+        let image = d.kids.iter().find(|k| k.head[0] == "image").map(|k| k.head[1].as_str()).filter(|i| *i != "pending");
+        let _ = writeln!(o, "        Domain {{ name: \"{}\", parent: {}, budget: {budget}, image: {} }},", d.head[1],
+            opt(parent_of(d).map(|p| dom(p))), image.map_or("None".to_string(), |i| format!("Some(\"{i}\")")));
+    }
+    let _ = writeln!(o, "    ],\n    supplies: &[");
+    for s in &c.supplies {
+        let kind = match s.kind.as_str() { "power" => "Power", "clock" => "Clock", "reset" => "Reset", k => panic!("supply kind {k}") };
+        let _ = writeln!(o, "        Supply {{ name: \"{}\", kind: Kind::{kind}, by: {}, under: {}, through: {} }},", s.name,
+            opt(if s.root { None } else { s.by.as_deref().map(|b| dom(b)) }),
+            list(s.under.iter().map(|u| sup(u).to_string()).collect()), list(s.through.iter().map(|t| inst(t).to_string()).collect()));
+    }
+    let _ = writeln!(o, "    ],\n    instances: &[");
+    for i in &c.instances {
+        let _ = writeln!(o, "        Instance {{ name: \"{}\", domain: {}, base: {:#x}, size: {:#x}, needs: {}, lines: {}, streams: {}, via: {}, translator: {}, confined: {} }},",
+            i.name, opt(i.domain.as_deref().map(|d| dom(d))), i.base, i.size, list(i.needs.iter().map(|n| sup(n).to_string()).collect()),
+            list(i.lines.iter().flatten().map(u64::to_string).collect()), list(i.streams.iter().map(u64::to_string).collect()),
+            opt(i.via.as_deref().map(|v| inst(v))), i.translator, c.confined(i));
+    }
+    let _ = writeln!(o, "    ],\n    grants: &[");
+    let by_ty = |t: &str| c.instances.iter().position(|i| i.ty.as_deref() == Some(t)).unwrap_or_else(|| panic!("no type {t}"));
+    for (d, gs) in c.domains.iter().zip(all_grants(c)) {
+        for g in &gs {
+            let Some(w) = &g.what else { continue };
+            let what = match w {
+                GrantIs::Own(s) => format!("What::Own {{ spawn: {s} }}"),
+                GrantIs::Port(t) => format!("What::Port({})", by_ty(t)),
+                GrantIs::Memory(n) => format!("What::Memory {{ words: {n} }}"),
+                GrantIs::Buffer(n, v) => format!("What::Buffer {{ words: {n}, va: {v:#x} }}"),
+                GrantIs::Ring(n, v) => format!("What::Ring {{ entries: {n}, va: {v:#x} }}"),
+                GrantIs::Endpoint(p) => format!("What::Endpoint({:#x})", fnv(p)),
+                GrantIs::Window(v) => format!("What::Window {{ va: {v:#x} }}"),
+                GrantIs::Received(t) => format!("What::Received({})", by_ty(t)),
+                GrantIs::Child(k) => format!("What::Child({})", dom(k)),
+            };
+            let _ = writeln!(o, "        Grant {{ domain: {}, slot: {}, what: {what} }},", dom(&d.head[1]), g.slot);
+        }
+    }
+    let _ = writeln!(o, "    ],\n}};");
     o
 }
 
@@ -826,6 +938,7 @@ fn main() {
         bad += e.len();
         fs::write(out.join(format!("{name}.rs")), emit_chip(&c, &classes)).unwrap();
         fs::write(out.join(format!("{name}-report.md")), report(&c, &classes)).unwrap();
+        if c.complete && e.is_empty() { fs::write(out.join(format!("{name}_manifest.rs")), emit_manifest(&c)).unwrap() }
     }
     process::exit(if bad == 0 { 0 } else { 1 });
 }

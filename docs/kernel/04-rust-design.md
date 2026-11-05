@@ -60,7 +60,7 @@ costs the domain its own resources and costs nobody else anything.
 | `qk-core` | Object graph, capabilities, leases, scheduler logic | **none** | EL1, and on the host under the checker |
 | `qos` | Syscalls, `Reg`, `Lease`, `Buffer`, `Loan`, `Ring`, `Wire` | yes, audited | every domain |
 | `classes`, `sky1`, `q8b`, `k3` | Generated: classes, instances, lifecycles, grants | generated, audited through the generator | every domain |
-| `machc` | Host tool: descriptions to those crates, checks and reports. The image manifest is still to come | n/a | build |
+| `machc` | Host tool: descriptions to those crates, checks, reports and the kernel manifest | n/a | build |
 | drivers, servers | Everything else | **`forbid`** | EL0 |
 
 **Decided.** The change from earlier thinking is `qk-core`. The kernel's

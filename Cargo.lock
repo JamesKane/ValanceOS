@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "manifest"
+version = "0.0.0"
+
+[[package]]
+name = "manifest-check"
+version = "0.0.0"
+dependencies = [
+ "manifest",
+]
+
+[[package]]
 name = "qos"
 version = "0.0.0"
 

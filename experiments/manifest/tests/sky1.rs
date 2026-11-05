@@ -1,0 +1,110 @@
+//! Sky1's generated manifest, and every rule broken in it one at a time. A rule
+//! that passes on good data proves nothing, so each must also fail on bad.
+use manifest::*;
+use manifest_check::sky1::MANIFEST as M;
+
+fn leak<T: Clone>(s: &[T]) -> &'static mut [T] { Box::leak(s.to_vec().into_boxed_slice()) }
+fn domains(f: impl FnOnce(&mut [Domain])) -> Manifest { let d = leak(M.domains); f(d); Manifest { domains: d, ..M } }
+fn instances(f: impl FnOnce(&mut [Instance])) -> Manifest { let d = leak(M.instances); f(d); Manifest { instances: d, ..M } }
+fn supplies(f: impl FnOnce(&mut [Supply])) -> Manifest { let d = leak(M.supplies); f(d); Manifest { supplies: d, ..M } }
+fn grants(f: impl FnOnce(&mut [Grant])) -> Manifest { let d = leak(M.grants); f(d); Manifest { grants: d, ..M } }
+fn inst(n: &str) -> usize { M.instances.iter().position(|i| i.name == n).unwrap() }
+fn dom(n: &str) -> usize { M.domains.iter().position(|d| d.name == n).unwrap() }
+fn sup(n: &str) -> usize { M.supplies.iter().position(|s| s.name == n).unwrap() }
+
+#[test]
+fn sky1_is_valid_and_says_what_was_described() {
+    assert_eq!(M.validate(), Ok(()));
+    assert_eq!(M.chip, "sky1");
+    assert_eq!(M.domains[0].name, "root");
+    let dpu = &M.instances[inst("dpu2")];
+    assert_eq!((dpu.base, dpu.lines, dpu.streams, dpu.confined), (0x140f0000, &[320][..], &[12, 13, 15, 16, 17][..], true));
+    assert!(!M.instances[inst("gpu")].confined);
+    assert_eq!(M.instances[inst("gpu")].lines, [237, 238, 239]);
+    assert_eq!(M.instances[inst("npu")].streams, [30]);
+    assert_eq!(M.instances[inst("spi0")].lines, [294], "an SPI number, not the GSIV of 326");
+    assert_eq!(M.instances[inst("vpu")].lines, [326]);
+}
+
+/// The slots `Grants::take` hands out are the slots the kernel fills, read
+/// back out of the generated Rust rather than assumed.
+#[test]
+fn the_slots_in_the_code_are_the_slots_in_the_manifest() {
+    let code = std::fs::read_to_string(concat!(env!("OUT_DIR"), "/sky1.rs")).unwrap();
+    let mut seen = 0;
+    for (name, grants_struct) in [("root", "RootGrants"), ("display", "Grants"), ("power", "PowerGrants"), ("video", "VideoGrants")] {
+        let at = code.find(&format!("impl {grants_struct} {{")).unwrap();
+        let body = &code[at..at + code[at..].find("\n}\n").unwrap()];
+        let d = dom(name) as u16;
+        for l in body.lines() {
+            let l = l.trim();
+            let Some((_, call)) = l.split_once(": ") else { continue };
+            let Some((kind, rest)) = call.split_once('(') else { continue };
+            let n = rest.split([',', ')']).next().unwrap();
+            let Ok(slot) = n.parse::<u32>() else { continue };
+            let g = M.grants.iter().find(|g| g.domain == d && g.slot == slot).unwrap_or_else(|| panic!("{name} slot {slot}: {l}"));
+            let same = matches!((kind, g.what), ("own", What::Own { .. }) | ("port", What::Port(_)) | ("memory", What::Memory { .. })
+                | ("buffer", What::Buffer { .. }) | ("endpoint", What::Endpoint(_)) | ("window", What::Window { .. })
+                | ("received", What::Received(_)) | ("child", What::Child(_)));
+            assert!(same, "{name} slot {slot}: code says {kind}, manifest says {:?}", g.what);
+            seen += 1;
+        }
+    }
+    assert!(seen > 15, "only {seen} slots compared");
+}
+
+#[test]
+fn a_port_is_on_the_instance_its_name_says() {
+    let d = dom("display") as u16;
+    assert!(M.grants.iter().any(|g| g.domain == d && g.what == What::Port(inst("dpu4") as u16)));
+    assert!(M.grants.iter().any(|g| g.domain == d && g.what == What::Port(inst("gpu") as u16)));
+}
+
+#[test]
+fn every_rule_can_fail() {
+    let i = inst("dpu0");
+    let check = |m: Manifest, want: Bad| assert_eq!(m.validate(), Err(want));
+    check(domains(|x| x[0].parent = Some(1)), Bad::NoRoot);
+    check(domains(|x| x[2].parent = None), Bad::TwoRoots(2));
+    check(domains(|x| x[1].parent = Some(3)), Bad::ParentAfterChild(1));
+    check(Manifest { domains: &[], ..M }, Bad::NoRoot);
+    let vid = dom("sensors");
+    check(domains(|x| x[vid].budget = 1), Bad::BudgetUnusable(vid));
+    check(supplies(|x| x[sup("aclk0")].by = Some(99)), Bad::Dangling("supply by", sup("aclk0")));
+    check(supplies(|x| x[sup("pd_dpu0")].through = &[]), Bad::SupplyNoRoot(sup("pd_dpu0")));
+    let (a, b) = (sup("aclk0") as u16, sup("pd_dpu0"));
+    let cyc: &'static [u16] = Box::leak(vec![a].into_boxed_slice());
+    assert!(matches!(supplies(|x| x[b].under = cyc).validate(), Err(Bad::SupplyCycle(_))));
+    check(instances(|x| x[i].domain = Some(99)), Bad::Dangling("instance domain", i));
+    check(instances(|x| x[i].via = None), Bad::ConfinedWrong(i));
+    let g = inst("gpu");
+    check(instances(|x| { x[g].confined = true }), Bad::ConfinedWrong(g));
+    let (s0, s1) = (inst("spi0"), inst("spi1"));
+    check(instances(|x| x[s1].lines = &[294]), Bad::LineTwice(294));
+    check(instances(|x| x[s0].lines = &[295, 295]), Bad::LineTwice(295));
+    let (d0, d1) = (inst("dpu0"), inst("dpu1"));
+    check(instances(|x| x[d1].streams = &[0]), Bad::StreamTwice(0));
+    check(instances(|x| x[d0].streams = &[1, 1]), Bad::StreamTwice(1));
+    let (p, q) = (inst("i2c0"), inst("i2c1"));
+    check(instances(|x| x[q].base = x[p].base + 0x8000), Bad::WindowsMeet(p, q));
+    // Two windows, no overlap, one page, two domains.
+    let (m, n) = (inst("mbox_pm"), inst("shmem_pm"));
+    assert_eq!(instances(|x| x[n].domain = Some(dom("bus") as u16)).validate(), Err(Bad::WindowsMeet(m, n)));
+    let port = M.grants.iter().position(|g| matches!(g.what, What::Port(_))).unwrap();
+    check(grants(|x| x[port].what = What::Port(99)), Bad::Dangling("grant instance", port));
+    check(grants(|x| x[port].what = What::Port(inst("vpu") as u16)), Bad::PortInWrongDomain(port));
+    let child = M.grants.iter().position(|g| matches!(g.what, What::Child(_))).unwrap();
+    check(grants(|x| x[child].domain = dom("display") as u16), Bad::ChildMisplaced(child));
+    let second = M.grants.iter().enumerate().skip(1).find(|(k, g)| g.domain == M.grants[k - 1].domain).unwrap().0;
+    check(grants(|x| x[second].slot = x[second - 1].slot), Bad::SlotTwice(second));
+    let own = M.grants.iter().position(|g| g.domain == 0 && matches!(g.what, What::Own { .. })).unwrap();
+    assert_eq!(grants(|x| x[own].what = What::Own { spawn: false }).validate(), Err(Bad::ParentCantSpawn(1)));
+    assert!(matches!(grants(|x| x[own].what = What::Memory { words: 1 }).validate(), Err(Bad::BudgetUnusable(0))));
+}
+
+#[test]
+fn too_deep_is_refused() {
+    let chain: Vec<Domain> = (0..=(MAX_DEPTH + 1) as u16).map(|i| Domain { name: "d", parent: i.checked_sub(1), budget: 0, image: None }).collect();
+    let m = Manifest { chip: "t", domains: Box::leak(chain.into_boxed_slice()), supplies: &[], instances: &[], grants: &[] };
+    assert_eq!(m.validate(), Err(Bad::TooDeep(MAX_DEPTH + 1)));
+}

@@ -1,0 +1,14 @@
+I2C lines as GSIV                  caught     i2c0: line 318, and sky1-peripherals/02 says [286]
+the VPU's line as GSIV             caught     
+a DPU line stride                  caught     dpu1: line 317, and linlon-dpu/08 says [318]
+sensor mailbox lines swapped       caught     mbox_sfh_rx: line 390, and sky1-soc/01 says [391]
+PM mailbox lines swapped           caught     mbox_pm: line 359, and sky1-soc/01 says [363]
+the AEU's stream given to a DPU    caught     thread 'sky1_is_valid_and_says_what_was_described' (221108) panicked at 
+the NPU's stream                   caught     thread 'main' (221124) panicked at experiments/manifest/build.rs:11:5:
+a duplicate line                   caught     thread 'main' (221189) panicked at experiments/manifest/build.rs:11:5:
+slots drift from the code          caught     thread 'the_slots_in_the_code_are_the_slots_in_the_manifest' (221461) pa
+confined from nothing              caught     thread 'sky1_is_valid_and_says_what_was_described' (221679) panicked at 
+children before parents            caught     thread 'every_rule_can_fail' (221897) panicked at experiments/manifest/t
+a port on the wrong instance       caught     thread 'every_rule_can_fail' (222118) panicked at experiments/manifest/t
+a child held by nobody             caught     thread 'sky1_is_valid_and_says_what_was_described' (222338) panicked at 
+uncaught: 0
