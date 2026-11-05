@@ -1,0 +1,12 @@
+[package]
+name = "bootimage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# Writing images needs a heap, and only host tools do it.
+write = []
+
+[dev-dependencies]
+bootimage = { path = ".", features = ["write"] }

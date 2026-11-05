@@ -78,12 +78,12 @@ Each entry says how it fits the existing object model. None adds a thirteenth ob
 | Q-14 | **Fault delivery.** To a handler in the domain, or a supervisor Endpoint | Crash capture (G.19), stack guards. Also defines what rule 5's "a page fault in one process" actually does | High | Message on an Endpoint |
 | Q-15 | **Execute mappings** under a right, W^X | Any program loader, proc macros (P.14) | **Blocking** | A right on Memory, in the `R` parameter's style |
 | Q-16 | **Address-space control.** Reserve, fixed address, partial protect and unmap, guard pages | Stacks, allocators, ELF loading, `mmap` | **Blocking** | `map` and `unmap` exist in the table. `qos` has only whole-object maps |
-| Q-17 | **Build a child's address space.** Narrowed: `spawn` exists, and takes one `image`. What an image is isn't stated. ELF parsing belongs in user space (G.6), so a parent needs to map into the child, and set entry, stack and thread pointer | Spawn (C.17) | **Blocking** | Extends `Own<CanSpawn>` |
+| Q-17 | **Build a child's address space.** Narrowed: `spawn` exists, and takes one `image`, which `kernel/07` now states. ELF parsing belongs in user space (G.6), so a parent needs to map into the child, and set entry, stack and thread pointer | Spawn (C.17) | **Blocking** | Extends `Own<CanSpawn>` |
 | Q-18 | **Thread state.** `thread_start` with entry, stack and thread pointer; FP, SVE and RVV context; core classes | TLS, everything | **Blocking** | With Q-7 |
 | Q-19 | **Wake one thread cheaply** on a contended lock. `Signal::raise` exists. Measure parking on a Signal first, and ask for a futex-like call only if that's too slow (C.15) | `Mutex`, `std` | High | Needs Q-5 |
 | Q-20 | **Discovered devices.** `Window<C>` and `Found<'id>` exist, but only `genesis` makes one. A bus server needs `stream_mint`, `line_mint` and `window_mint`, and MSI as Lines. A Line isn't yet in the checker (04, Open) | NVMe, NICs, USB (G.8) | **Blocking** for real hardware | Already in the call table |
 | Q-21 | **Memory pressure.** A Signal, and a read of budget and use | Store cache (S.24), pools | Medium | Budget is already on the Domain |
-| Q-22 | **Entropy at boot.** A seed in the image, not the manifest, which is generated source and the same on every board | TLS, ASLR | High | Waits on the image format |
+| Q-22 | **Entropy at boot.** A seed from the loader, fresh each boot. Not in the manifest or the boot image: both are the same every time (`kernel/07`) | TLS, ASLR | High | Waits on the loader's handoff |
 | Q-23 | **Trace and PMU** | G.21 | Low | |
 | Q-24 | **Cacheable CPU-shared Memory, and a ring over it.** **Designed and tested:** `Memory<R, Shared>` and `Link`. Ring leaves the kernel's objects, which closes CDS D-15 | Sessions, so everything (A.7) | Done | 04 |
 | Q-25 | **Parents in the manifest.** **Designed and tested:** `under` and `top`, `DOMAINS`, generated `Child` capabilities, checked by `machc` (06) | Supervision | Done | 06 |

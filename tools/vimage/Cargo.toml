@@ -1,0 +1,8 @@
+[package]
+name = "vimage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bootimage = { path = "../../runtime/bootimage", features = ["write"] }

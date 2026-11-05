@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["runtime/qos", "runtime/manifest", "lib/vcore", "experiments/session", "experiments/manifest"]
+members = ["runtime/qos", "runtime/manifest", "runtime/bootimage", "lib/vcore", "experiments/session", "experiments/manifest", "tools/vimage"]
 exclude = ["experiments/lease"]
 
 [workspace.package]

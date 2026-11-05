@@ -108,3 +108,25 @@ fn too_deep_is_refused() {
     let m = Manifest { chip: "t", domains: Box::leak(chain.into_boxed_slice()), supplies: &[], instances: &[], grants: &[] };
     assert_eq!(m.validate(), Err(Bad::TooDeep(MAX_DEPTH + 1)));
 }
+
+/// A manifest names images and a bundle holds them, and the kernel needs both to
+/// agree, on the names and on the chip the programs were linked for.
+#[test]
+fn a_bundle_has_to_supply_what_the_manifest_names() {
+    use bootimage::{Bundle, EXEC, READ, write::{Part, bundle, image}};
+    let one = image(0x10000, 0x1000, &[Part { va: 0x10000, mem_len: 0x1000, flags: READ | EXEC, data: &[0; 4] }]).unwrap();
+    let names: Vec<&str> = M.images().collect();
+    assert_eq!(names, ["drv_dpu", "srv_power", "drv_vpu"]);
+    let supplied = |b: &Bundle| names.iter().all(|n| b.find(n).is_some());
+
+    let all: Vec<(&str, &[u8])> = names.iter().map(|n| (*n, one.as_slice())).collect();
+    let b = bundle("sky1", &all).unwrap();
+    let x = Bundle::parse(&b).unwrap();
+    assert!(supplied(&x));
+    assert_eq!(x.for_chip(M.chip), Ok(()));
+
+    let b = bundle("sky1", &all[..2]).unwrap();
+    assert!(!supplied(&Bundle::parse(&b).unwrap()), "one is missing");
+    let b = bundle("k3", &all).unwrap();
+    assert!(Bundle::parse(&b).unwrap().for_chip(M.chip).is_err(), "linked for another chip");
+}

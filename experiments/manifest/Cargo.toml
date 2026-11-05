@@ -6,3 +6,6 @@ license.workspace = true
 
 [dependencies]
 manifest = { path = "../../runtime/manifest" }
+
+[dev-dependencies]
+bootimage = { path = "../../runtime/bootimage", features = ["write"] }

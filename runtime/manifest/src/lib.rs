@@ -214,6 +214,9 @@ impl Manifest {
         Ok(())
     }
 
+    /// The images the boot image has to supply, a name for each domain that has one.
+    pub fn images(&self) -> impl Iterator<Item = &'static str> { self.domains.iter().filter_map(|d| d.image) }
+
     /// Everything the domains may make, all told. The kernel has no heap, so this
     /// is the object memory it sets aside.
     pub fn total_budget(&self) -> u64 { self.domains.iter().map(|d| d.budget as u64).sum() }

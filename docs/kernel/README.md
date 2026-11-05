@@ -58,7 +58,8 @@ from checked descriptions of all three chips.
 4. [The design in Rust](04-rust-design.md): the design pass
 5. [Two other boards](05-other-boards.md): whether it was only about Sky1
 6. [The machine description](06-machine-description.md): `machc`
-7. To rerun anything: [enforcement probe](../../experiments/enforce/README.md),
+7. [The boot image](07-boot-image.md): how programs reach the kernel
+8. To rerun anything: [enforcement probe](../../experiments/enforce/README.md),
    [Lease check](../../experiments/lease/README.md), [API shape](../../experiments/shape/README.md),
    [`machc`](../../tools/machc/README.md)
 

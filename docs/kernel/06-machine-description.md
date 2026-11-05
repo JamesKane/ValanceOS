@@ -168,14 +168,14 @@ own instance's row. Stream IDs have no such check: the tests pin a sample.
 Not done yet:
 
 - **Budgets are provisional.** Nothing says what a domain needs.
-- **8 of 11 images are `pending`,** and what an image is isn't stated (Q-17). The
-  manifest names an image and contains none.
+- **8 of 11 images are `pending`.** The manifest names an image and contains none:
+  a bundle supplies it (07), and a test holds the two to each other.
 - **Endpoints have no server.** The 4 `Endpoint` grants name a protocol, but a
   description doesn't say who serves one, so the kernel couldn't connect them.
 - **Untyped instances have no address.** Windows of instances with no class aren't
   placed, because nothing maps them yet.
 - **Entropy (Q-22).** A seed can't be in generated source, because it would be
-  the same on every board. It belongs to the image, so it waits for that format.
+  the same on every board. It comes from the loader (07).
 - **Nothing consumes this.** No kernel builds from it yet, and `validate` has only
   run on the host.
 
@@ -226,5 +226,5 @@ checked against `advance` at this scale.
 
 ## Next
 
-`qk-core` from `experiments/lease`, under QEMU, building from this manifest. It will
-need the image format, and Endpoint servers in the description. Q8B and K3 can follow Sky1 to `coverage complete`.
+`qk-core` from `experiments/lease`, under QEMU, building from this manifest and a
+bundle (07). It will need the loader's handoff, and Endpoint servers in the description. Q8B and K3 can follow Sky1 to `coverage complete`.

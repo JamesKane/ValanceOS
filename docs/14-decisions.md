@@ -26,6 +26,7 @@ These change other documents, and are the owner's to call.
 | V-13 | TLS provider | `rustls` with `ring`. Check for post-quantum key exchange. RustCrypto family is the alternative | Before M3 |
 | V-14 | Wi-Fi | No design yet. Needs a survey of chips and firmware for target boards | M7 |
 | V-15 | No SSH server | `cpu` over Noise only. An SSH client stays possible for git | Decided unless the owner objects |
+| V-24 | Boot image format | A flat, canonical table written at build time by `tools/vimage`, with a SHA-256 digest and no ELF in the kernel (`kernel/07`). Signing is separate and not designed | M2 |
 | V-17 | Are native programs statically linked? | Yes, with only the SDK's C ABI dynamic (C.21) | M2 |
 | V-18 | Cargo's network | Offline by default. Fetch is a separate step with a grant. Measure what cargo needs without curl | M5 |
 | V-19 | Native editor | Acme's model with modal keys available. Needed before M7 ends, since O-10 removes the alternatives | M7 |
@@ -48,7 +49,9 @@ Things nobody has designed yet, in rough order of how soon they bite.
 | An unhandled `interrupt` or `hangup` doesn't end the domain yet (R.11): `qos` has no exit | M1 | R.11 |
 | A per-client limit on a server's table, so a full table can't block other callers | M1 | `kernel/04` |
 | The rest of Q8B and K3 in `machc`, and their manifests | M1 | qOS 06 |
-| Sky1's manifest: real budgets, the image format (Q-17), and who serves each Endpoint | M1 | `kernel/06` |
+| Sky1's manifest: real budgets, and who serves each Endpoint | M1 | `kernel/06` |
+| The loader's handoff: image, memory map, ACPI tables and a fresh seed (Q-22) | M2 | `kernel/07` |
+| Signing the boot image: the digest finds corruption, not forgery (G.12) | M4 | `kernel/07` |
 | Device manager interfaces, and how PCIe enumeration meets the supply server | M3 | G.8 |
 | Boot image contents and size | M4 | G.0 |
 | Whole-system suspend in the Lease checker | M7 | G.22 |

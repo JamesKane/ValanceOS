@@ -1,0 +1,31 @@
+no length check                  caught     every_rule_of_an_image_can_fail
+no reserved header check         caught     every_rule_of_an_image_can_fail
+no segment limit                 caught     every_rule_of_an_image_can_fail
+no stack check                   caught     every_rule_of_an_image_can_fail
+no alignment check               caught     every_rule_of_an_image_can_fail hostile_bytes_are_refused_or_sou
+va wraps                         caught     every_rule_of_an_image_can_fail hostile_bytes_are_refused_or_sou
+page 0 allowed                   caught     every_rule_of_an_image_can_fail
+no user limit                    caught     every_rule_of_an_image_can_fail hostile_bytes_are_refused_or_sou
+file longer than memory          caught     every_rule_of_an_image_can_fail
+file end wraps                   caught     hostile_bytes_are_refused_or_sound
+no bound on the file             caught     every_rule_of_an_image_can_fail hostile_bytes_are_refused_or_sou
+W^X dropped                      caught     every_rule_of_an_image_can_fail hostile_bytes_are_refused_or_sou
+unknown flags allowed            caught     every_rule_of_an_image_can_fail
+segments may overlap             caught     every_rule_of_an_image_can_fail hostile_bytes_are_refused_or_sou
+end not rounded to a page        caught     
+entry anywhere                   caught     s.flags & EXEC != 0 && i.entry >= s.va && i.entry < s.va + s.fil
+entry in data                    caught     s.flags & EXEC != 0 && i.entry >= s.va && i.entry < s.va + s.fil
+entry past the file bytes        caught     s.flags & EXEC != 0 && i.entry >= s.va && i.entry < s.va + s.fil
+trailing bytes allowed           caught     every_rule_of_an_image_can_fail
+no digest check                  caught     the_digest_finds_any_flipped_bit
+digest skips the length          caught     a_good_bundle_reads_back_and_order_changes_nothing every_rule_of
+names may repeat                 caught     every_rule_of_a_bundle_can_fail
+images may overlap               caught     every_rule_of_a_bundle_can_fail
+images not checked               caught     every_rule_of_a_bundle_can_fail
+any chip accepted                caught     a_good_bundle_reads_back_and_order_changes_nothing
+padding off by one               caught     sha256_at_the_padding_edges
+order changes the bytes          caught     a_good_bundle_reads_back_and_order_changes_nothing every_rule_of
+TLS dropped silently             caught     what_the_format_cant_carry_is_refused
+leading bytes not zeroed         caught     
+ELF flags misread                caught     a_real_program_survives_the_trip
+uncaught: 0

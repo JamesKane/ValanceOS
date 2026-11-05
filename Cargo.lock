@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "bootimage"
+version = "0.0.0"
+dependencies = [
+ "bootimage",
+]
+
+[[package]]
 name = "manifest"
 version = "0.0.0"
 
@@ -10,6 +17,7 @@ version = "0.0.0"
 name = "manifest-check"
 version = "0.0.0"
 dependencies = [
+ "bootimage",
  "manifest",
 ]
 
@@ -29,4 +37,11 @@ name = "vcore"
 version = "0.0.0"
 dependencies = [
  "qos",
+]
+
+[[package]]
+name = "vimage"
+version = "0.0.0"
+dependencies = [
+ "bootimage",
 ]
