@@ -1,0 +1,21 @@
+[package]
+name = "qk-arch-aarch64"
+version = "0.0.0"
+edition = "2024"
+license = "BSD-2-Clause"
+
+[workspace]
+
+[[bin]]
+name = "qk"
+path = "src/main.rs"
+
+[dependencies]
+bootimage = { path = "../../runtime/bootimage" }
+handoff = { path = "../../runtime/handoff" }
+manifest = { path = "../../runtime/manifest" }
+qk-core = { path = "../qk-core" }
+
+[profile.release]
+panic = "abort"
+opt-level = 2

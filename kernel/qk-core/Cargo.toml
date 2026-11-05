@@ -1,0 +1,11 @@
+[package]
+name = "qk-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bootimage = { path = "../../runtime/bootimage" }
+
+[dev-dependencies]
+bootimage = { path = "../../runtime/bootimage", features = ["write"] }

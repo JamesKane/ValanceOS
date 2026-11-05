@@ -248,5 +248,5 @@ checked against `advance` at this scale.
 
 ## Next
 
-`qk-core` from `experiments/lease`, under QEMU, building from this manifest and a
-bundle (07), entered through the handoff (08). Q8B and K3 can follow Sky1 to `coverage complete`.
+`qk-core` boots under QEMU from `machine/virt.mach` (09). Sky1 has the same manifest
+and no kernel for it yet. Q8B and K3 can follow Sky1 to `coverage complete`.

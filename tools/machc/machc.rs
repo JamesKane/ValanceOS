@@ -986,7 +986,7 @@ fn main() {
     let glue: Vec<String> = top.iter().filter(|n| n.head[0] == "rust").flat_map(|n| n.raw.clone()).collect();
     fs::write(out.join("classes.rs"), emit_classes(&classes, &glue)).unwrap();
     let mut bad = 0;
-    for name in ["sky1", "q8b", "k3"] {
+    for name in ["sky1", "q8b", "k3", "virt"] {
         let mut c = read_chip(&load(&dir.join(format!("{name}.mach"))), &dir.join("maps"));
         place(&mut c);
         let e = check(&c, &classes);

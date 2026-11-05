@@ -60,7 +60,8 @@ from checked descriptions of all three chips.
 6. [The machine description](06-machine-description.md): `machc`
 7. [The boot image](07-boot-image.md): how programs reach the kernel
 8. [The loader's handoff](08-handoff.md): how the machine reaches it
-9. To rerun anything: [enforcement probe](../../experiments/enforce/README.md),
+9. [The kernel so far](09-qk.md): what runs, and what doesn't yet
+10. To rerun anything: [enforcement probe](../../experiments/enforce/README.md),
    [Lease check](../../experiments/lease/README.md), [API shape](../../experiments/shape/README.md),
    [`machc`](../../tools/machc/README.md)
 

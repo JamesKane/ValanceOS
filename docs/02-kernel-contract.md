@@ -2,7 +2,7 @@
 
 Status: draft 1, 2026-11-05. qOS is merged, and Valance owns it. The kernel's design record is [`kernel/`](kernel/README.md). This document says what the rest of Valance needs from the kernel, what was audited at the merge, and what's still open. "qOS 04" means `kernel/04-rust-design.md`.
 
-No kernel exists. `qk-core` is the code in `experiments/lease`, and `qos` is a sketch in `experiments/shape/qos.rs`.
+A first kernel exists (`kernel/09`): it runs programs in isolation under QEMU, and has no object graph. The rest of `qk-core` is the code in `experiments/lease`, and `qos` is a sketch in `experiments/shape/qos.rs`.
 
 ## The boundary
 
@@ -123,6 +123,6 @@ In order.
 
 1. `vcore::session`: CDS §6 on `Link`, `WaitSet` and capability calls. **Measured on the fake kernel, 2026-11-05:** opens, calls, deposits, deaths and a lying peer (`lib/vcore/tests/session.rs`), and `session-check`. `vcore::wait::Loop` (C.12) runs above it. Left: what an open can make a service fund (V-23), and completions (C.11).
 2. `machc`: every block of Sky1 is claimed (`kernel/06`). Its classes are written out from their specs, and their offsets are checked against them. Sky1 has a kernel manifest, checked twice (`kernel/06`). Left: the other two chips, and in the manifest budgets and images.
-3. `qk-core` from `experiments/lease`, booted on QEMU.
+3. `qk-core`: booted on QEMU, running hostile programs in isolation (`kernel/09`). Next, a timer and preemption, then the object graph from `experiments/lease`.
 4. The address-space group (Q-15 to Q-18), with Q-12 and Q-14, for M2.
 5. Q-13's design and checker.

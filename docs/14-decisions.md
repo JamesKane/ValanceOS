@@ -51,6 +51,7 @@ Things nobody has designed yet, in rough order of how soon they bite.
 | A per-client limit on a server's table, so a full table can't block other callers | M1 | `kernel/04` |
 | The rest of Q8B and K3 in `machc`, and their manifests | M1 | qOS 06 |
 | Sky1's manifest: real budgets | M1 | `kernel/06` |
+| No preemption: a program that spins hangs the machine. Then the object graph, budgets, and a high-half kernel | M2 | `kernel/09` |
 | Whether the handoff's cache cleaning is right: QEMU can't show it, and dirty lines in free memory aren't cleaned | M7 | `kernel/08` |
 | Signing the boot image: the digest finds corruption, not forgery (G.12) | M4 | `kernel/07` |
 | Device manager interfaces, and how PCIe enumeration meets the supply server | M3 | G.8 |

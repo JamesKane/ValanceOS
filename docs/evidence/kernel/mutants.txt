@@ -1,0 +1,36 @@
+user code runs at EL1              caught       thread 'access_means_what_the_architecture_says' (746280) panicked at kernel
+user data can run                  caught       thread 'access_means_what_the_architecture_says' (746464) panicked at kernel
+kernel data reachable from EL0     caught       thread 'the_kernels_pages_are_mapped_and_not_a_programs_to_read' (746653) pa
+kernel code readable from EL0      caught       thread 'the_kernels_pages_are_mapped_and_not_a_programs_to_read' (746837) pa
+read-only user pages writable      caught       thread 'access_means_what_the_architecture_says' (747016) panicked at kernel
+device memory cached               caught       thread 'access_means_what_the_architecture_says' (747200) panicked at kernel
+no access flag                     caught       thread 'access_means_what_the_architecture_says' (747384) panicked at kernel
+a mapping can be replaced          caught       thread 'mappings_agree_with_a_plain_list' (747571) panicked at kernel/qk-cor
+no check on alignment              caught       thread 'a_mapping_can_be_walked_and_never_replaced' (747749) panicked at ker
+no check on range                  caught       thread 'a_mapping_can_be_walked_and_never_replaced' (747933) panicked at ker
+new tables not zeroed              caught       thread 'a_clone_sees_the_kernel_and_keeps_its_own_mappings_to_itself' (74811
+a clone shares too much            caught       thread 'a_clone_sees_the_kernel_and_keeps_its_own_mappings_to_itself' (74830
+mapped means readable              caught       thread 'the_kernels_pages_are_mapped_and_not_a_programs_to_read' (748500) pa
+the copy stops at a page           caught       thread 'a_program_lands_where_it_says_as_it_says' (748678) panicked at kerne
+no guard page                      caught       thread 'a_program_cant_reach_the_kernels_tables_or_its_own_guard' (748861) p
+pages not cleared                  caught       thread 'a_program_lands_where_it_says_as_it_says' (749046) panicked at kerne
+everything is writable             caught       thread 'a_program_lands_where_it_says_as_it_says' (749230) panicked at kerne
+page 0 given out                   caught       thread 'frames_are_given_once_and_never_page_0' (749416) panicked at kernel/
+a data fault is a call             caught       thread 'calls_and_traps_decode' (749599) panicked at kernel/qk-core/tests/co
+kernel pages open to EL0           caught       bad_pointers: wanted exit=0x0, got QK-DOMAIN bad_pointers exit=0x1
+the UART open to EL0               caught       bad_pointers: wanted exit=0x0, got QK-DOMAIN bad_pointers exit=0x1
+user pointers trusted              caught       bad_pointers: wanted exit=0x0, got QK-DOMAIN bad_pointers exit=0x1
+no limit on a debug write          caught       QK-PANIC panic
+a program's words not marked       caught       EL1: WRONG
+control characters pass            caught       spoof: wanted exit=0x0, got QK-DOMAIN last exit=0
+a fault resumes the program        caught       read_kernel: wanted killed=data at=0x48000000, got (nothing)
+E2H kept                           caught       root: wanted exit=0x0, got (nothing)
+no TLB flush between domains       caught       unknown_call: wanted exit=0x7, got QK-DOMAIN unknown_call exit=0x0
+one set of tables for all          caught       QK-PANIC a program won't load
+the frame isn't cleared            caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x1
+runs at EL1                        caught       QK-PANIC trap vector=0x4 esr=0x8600000f far=0x101000 elr=0x101000
+vector registers not restored      caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x3
+TPIDR_EL0 not restored             caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x2
+a call clobbers a register         caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x1
+WXN off                            survives, as it must 
+wrong: 0

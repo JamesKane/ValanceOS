@@ -26,6 +26,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "qk-core"
+version = "0.0.0"
+dependencies = [
+ "bootimage",
+]
+
+[[package]]
 name = "qos"
 version = "0.0.0"
 
