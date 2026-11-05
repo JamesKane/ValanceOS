@@ -9,6 +9,7 @@
 pub mod frames;
 pub mod load;
 pub mod mmu;
+pub mod sched;
 pub mod sys;
 
 pub const PAGE: u64 = 4096;

@@ -2,14 +2,15 @@
 //! `qk-core`. This is the only `unsafe` in the kernel.
 //!
 //! It takes the handoff (`docs/kernel/08-handoff.md`), drops EL2 if it was given
-//! it, turns the MMU on with its own tables, and runs each domain in the manifest.
-//! There's no scheduler yet, so they run one after another, each to its end.
+//! it, turns the MMU on with its own tables, and shares the CPU between the domains
+//! in the manifest. The kernel itself always runs with interrupts masked: only a
+//! program can be interrupted, so a timer only ever lands in one.
 #![no_std]
 #![no_main]
 use bootimage::{Bundle, EXEC, WRITE};
 use core::{arch::{asm, global_asm}, panic::PanicInfo, ptr, slice};
 use handoff::{Handoff, Kind, length_of};
-use qk_core::{PAGE, Phys, frames::Frames, load::{Start, load}, mmu::{self, Access}, sys::{self, Call, Trap}};
+use qk_core::{PAGE, Phys, frames::Frames, load::{Start, load}, mmu::{self, Access}, sched::{self, Queue}, sys::{self, Call, Irq, Trap}};
 
 #[allow(unused_imports)]
 mod generated { include!(env!("QK_MANIFEST")); }
@@ -22,6 +23,7 @@ global_asm!(r#"
     .section .text.boot, "ax"
     .global _start
 _start:
+    msr daifset, #0xf
     ldr x1, [x0, #96]
     mov sp, x1
     mrs x9, CurrentEL
@@ -37,6 +39,14 @@ _start:
     mov x9, #0x33ff
     msr cptr_el2, x9
     msr vttbr_el2, xzr
+    // EL1 can't reach the GIC's registers unless this says so. A CPU without them
+    // would trap here with nothing to report it: kmain does that.
+    mrs x9, id_aa64pfr0_el1
+    ubfx x9, x9, #24, #4
+    cbz x9, 3f
+    mov x9, #0xf
+    msr icc_sre_el2, x9
+3:
     movz x9, #0x0800
     movk x9, #0x30d0, lsl #16
     msr sctlr_el1, x9
@@ -65,13 +75,15 @@ vectors:
     .endr
     .balign 128
     b el0_sync
-    .irp n, 9, 10, 11, 12, 13, 14, 15
+    .balign 128
+    b el0_irq_entry
+    .irp n, 10, 11, 12, 13, 14, 15
     .balign 128
     mov x0, #\n
     b kernel_trap
     .endr
 
-el0_sync:
+    .macro save_frame
     msr tpidr_el1, x0
     adrp x0, FRAME
     add x0, x0, :lo12:FRAME
@@ -123,7 +135,16 @@ el0_sync:
     str x1, [x0, #792]
     mrs x1, tpidr_el0
     str x1, [x0, #800]
+    .endm
+
+el0_sync:
+    save_frame
     bl el0_trap
+    b back
+el0_irq_entry:
+    save_frame
+    bl el0_irq
+back:
     cbz x0, leave
 
 resume:
@@ -176,7 +197,7 @@ resume:
     ldr x0, [x0]
     eret
 
-    // Runs what's in FRAME until it ends, and comes back here.
+    // Runs what's in FRAME until the kernel has something to decide, and comes back.
     .global run_user
 run_user:
     sub sp, sp, #96
@@ -215,22 +236,31 @@ const PC: usize = 32;
 const PSTATE: usize = 33;
 const FRAME_WORDS: usize = 102;
 /// A program's whole state: x0 to x30, sp, pc, pstate, then 32 vector registers,
-/// fpcr, fpsr and tpidr_el0. A new domain starts from zeros, so nothing of the last
-/// one reaches it.
+/// fpcr, fpsr and tpidr_el0. This is the one running: the rest are in their slots.
 #[repr(align(16))]
 struct Frame([u64; FRAME_WORDS]);
 #[unsafe(no_mangle)]
 static mut FRAME: Frame = Frame([0; FRAME_WORDS]);
 #[unsafe(no_mangle)]
 static mut KERNEL_SP: u64 = 0;
-/// What's running, for the trap to act on. There's one CPU and no preemption.
+/// What's running, for the trap to act on. There's one CPU.
 static mut ROOT: u64 = 0;
 static mut NAME: &str = "";
+static mut TOP: bool = false;
+static mut ALIVE: u64 = 0;
 static mut OUTCOME: End = End::Exit(0);
 static mut LEVEL: u32 = 0;
 
+/// Why a program stopped running.
 #[derive(Clone, Copy)]
-enum End { Exit(u64), Killed(&'static str, u64) }
+enum End { Exit(u64), Killed(&'static str, u64), Preempted, Stop }
+
+/// As many domains as this kernel can hold, until they're made at run time.
+const MOST: usize = 32;
+/// A domain between its slices. Its frame starts as zeros and belongs to it alone,
+/// so nothing of another's can reach it.
+struct Slot { frame: [u64; FRAME_WORDS], root: u64, name: &'static str, top: bool, slices: u64, used: u64 }
+static mut SLOTS: [Slot; MOST] = [const { Slot { frame: [0; FRAME_WORDS], root: 0, name: "", top: false, slices: 0, used: 0 } }; MOST];
 
 fn put(s: &str) { for b in s.bytes() { unsafe { (UART as *mut u32).write_volatile(b as u32) } } }
 fn hex(v: u64) {
@@ -290,6 +320,12 @@ extern "C" fn el0_trap() -> u64 {
     let result = match sys::decode(reg(8), reg(0), reg(1)) {
         Call::Exit(code) => return end(End::Exit(code)),
         Call::Unknown => sys::REFUSED,
+        Call::Stop { .. } if !unsafe { ptr::addr_of!(TOP).read() } => sys::REFUSED,
+        Call::Stop { leave } => {
+            let alive = unsafe { ptr::addr_of!(ALIVE).read() };
+            if alive <= leave { return end(End::Stop) }
+            alive
+        }
         Call::Debug { len, .. } if len > sys::DEBUG_MAX => sys::REFUSED,
         Call::Debug { at, len } => {
             let mut b = [0u8; sys::DEBUG_MAX as usize];
@@ -311,6 +347,26 @@ extern "C" fn el0_trap() -> u64 {
     };
     unsafe { frame.write(result) };
     1
+}
+
+/// An interrupt in a domain. True goes back to it, and false stops it.
+#[unsafe(no_mangle)]
+extern "C" fn el0_irq() -> u64 {
+    let id: u64;
+    unsafe { asm!("mrs {}, icc_iar1_el1", out(reg) id) };
+    match sys::interrupt(id as u32) {
+        Irq::Spurious => 1,
+        Irq::Timer => {
+            // The line is level: it falls here, so ending it doesn't raise it again.
+            unsafe {
+                asm!("msr cntv_ctl_el0, xzr", "isb", "msr icc_eoir1_el1, {}", in(reg) id);
+                ptr::addr_of_mut!(OUTCOME).write(End::Preempted);
+            }
+            0
+        }
+        // Only the timer is enabled, so the kernel has lost track of something.
+        Irq::Other(_) => die("an interrupt nothing asked for"),
+    }
 }
 
 /// A trap in the kernel itself, which is a bug here, so stop and say so.
@@ -348,6 +404,92 @@ fn enable_mmu(root: u64) {
             v = in(reg) ptr::addr_of!(vectors), m = in(reg) mair, t = in(reg) tcr, r = in(reg) root, s = in(reg) sctlr,
         )
     }
+}
+
+fn read32(at: u64) -> u32 { unsafe { (at as *const u32).read_volatile() } }
+fn write32(at: u64, v: u32) { unsafe { (at as *mut u32).write_volatile(v) } }
+fn settled(dist: u64) { while read32(dist) & 1 << 31 != 0 {} }
+
+/// One line, the timer's, in non-secure group 1 and so an IRQ at EL1. Addresses and
+/// bits are the GICv3 architecture's, from memory.
+fn start_gic(dist: u64, redist: u64, len: u64) {
+    // Affinity routing first, then the groups. Bits 0 and 1 mean different groups with
+    // and without a secure side, and setting both is right on either.
+    let ctlr = read32(dist);
+    write32(dist, ctlr | 1 << 4);
+    settled(dist);
+    write32(dist, ctlr | 1 << 4 | 3);
+    settled(dist);
+
+    // The boot CPU's redistributor. Frames are twice as long with vLPIs, as Sky1's look.
+    let mpidr: u64;
+    unsafe { asm!("mrs {}, mpidr_el1", out(reg) mpidr) };
+    let me = (mpidr & 0xff_ffff) | (mpidr >> 32 & 0xff) << 24;
+    let mut rd = redist;
+    loop {
+        if rd >= redist + len { die("no redistributor for this CPU") }
+        let typer = unsafe { ((rd + 8) as *const u64).read_volatile() };
+        if typer >> 32 == me { break }
+        if typer & 1 << 4 != 0 { die("no redistributor for this CPU") }
+        rd += if typer & 2 != 0 { 0x40000 } else { 0x20000 };
+    }
+    write32(rd + 0x14, read32(rd + 0x14) & !2); // GICR_WAKER: this CPU is awake
+    while read32(rd + 0x14) & 4 != 0 {}
+
+    let sgi = rd + 0x10000;
+    let bit = 1 << sys::TIMER_LINE;
+    // QEMU's firmware sets most of this up, which would hide this code being wrong.
+    // Tests build this in, and what ships has none of it.
+    if option_env!("QK_SPOIL").is_some() {
+        write32(sgi + 0x80, read32(sgi + 0x80) & !bit);
+        write32(sgi + 0xc04, read32(sgi + 0xc04) | 2 << ((sys::TIMER_LINE - 16) * 2));
+        unsafe {
+            ((sgi + 0x400 + sys::TIMER_LINE as u64) as *mut u8).write_volatile(0xff);
+            asm!("msr cntkctl_el1, {}", "msr icc_ctlr_el1, {}", in(reg) 0x303u64, in(reg) 0x2u64);
+        }
+    }
+    write32(sgi + 0x80, read32(sgi + 0x80) | bit); // group 1
+    write32(sgi + 0xc04, read32(sgi + 0xc04) & !(2 << ((sys::TIMER_LINE - 16) * 2))); // level
+    unsafe { ((sgi + 0x400 + sys::TIMER_LINE as u64) as *mut u8).write_volatile(0x80) };
+    write32(sgi + 0x100, bit); // enabled
+
+    unsafe {
+        asm!(
+            "mrs {t}, icc_sre_el1", "orr {t}, {t}, #1", "msr icc_sre_el1, {t}", "isb",
+            "mov {t}, #0xff", "msr icc_pmr_el1, {t}",
+            "msr icc_bpr1_el1, xzr", "msr icc_ctlr_el1, xzr",
+            "mov {t}, #1", "msr icc_igrpen1_el1, {t}", "isb",
+            t = out(reg) _,
+        );
+        // A program may read the virtual counter, which is a `Clock`. Nothing else
+        // here is its to touch: not the timer that stops it, nor the physical side.
+        asm!("msr cntkctl_el1, {}", in(reg) 2u64);
+    }
+}
+
+fn now() -> u64 {
+    let t: u64;
+    unsafe { asm!("isb", "mrs {}, cntvct_el0", out(reg) t) };
+    t
+}
+/// Only at a dispatch. A call goes straight back to the program, and if it did this,
+/// calling in a loop would be a way never to be stopped.
+fn arm(at: u64) {
+    unsafe { asm!("msr cntv_cval_el0, {}", "msr cntv_ctl_el0, {}", "isb", in(reg) at, in(reg) 1u64) }
+}
+
+fn report(s: &Slot, end: End) {
+    put("QK-DOMAIN ");
+    put(s.name);
+    match end {
+        End::Exit(code) => field("exit", code),
+        End::Killed(why, at) => { put(" killed="); put(why); field("at", at) }
+        End::Preempted => put(" running"),
+        End::Stop => put(" stopped"),
+    }
+    field("slices", s.slices);
+    field("used", s.used);
+    put("\r\n");
 }
 
 fn map_range(root: u64, base: u64, len: u64, a: Access, frames: &mut Frames) {
@@ -388,41 +530,73 @@ extern "C" fn kmain(at: *const u8) -> ! {
         map_range(root, r.base, r.len, a, &mut frames);
     }
     map_range(root, UART, PAGE, Access::Device, &mut frames);
+    let instance = |name| MANIFEST.instances.iter().find(|i| i.name == name);
+    let (Some(dist), Some(redist)) = (instance("gic_dist"), instance("gic_redist")) else { die("no GIC in the manifest") };
+    map_range(root, dist.base, dist.size, Access::Device, &mut frames);
+    map_range(root, redist.base, redist.size, Access::Device, &mut frames);
     enable_mmu(root);
+    let (hz, pfr0): (u64, u64);
+    unsafe { asm!("mrs {}, cntfrq_el0", "mrs {}, id_aa64pfr0_el1", out(reg) hz, out(reg) pfr0) };
+    let Some(slice) = sched::slice(hz) else { die("no counter frequency") };
     put("\r\nQK-BOOT");
     field("el", h.level as u64);
     field("domains", MANIFEST.domains.len() as u64);
     field("free", frames.left());
+    field("hz", hz);
+    field("slice", slice);
     put("\r\n");
+    if pfr0 >> 24 & 0xf == 0 { die("no GICv3 system registers") }
+    start_gic(dist.base, redist.base, redist.size);
 
     // A program's tables are its own up to here. The lowest thing the kernel maps
-    // is the UART, and this is the last 2 MiB boundary below it.
-    let floor = UART & !(SPAN - 1);
+    // sets this, at the last 2 MiB boundary below it.
+    let floor = UART.min(dist.base) & !(SPAN - 1);
+    let slots = unsafe { &mut *ptr::addr_of_mut!(SLOTS) };
+    let mut queue = Queue::<MOST>::new();
+    let mut made = 0;
     for d in MANIFEST.domains {
         let Some(name) = d.image else { continue };
         let Some(program) = bundle.find(name) else { die("an image went missing") };
         let Ok(user) = mmu::clone_root(root, &mut Ram, &mut frames) else { die("no memory for a domain") };
         let Ok(Start { pc, sp }) = load(&program, user, floor, &mut Ram, &mut frames) else { die("a program won't load") };
-        unsafe {
-            ptr::addr_of_mut!(ROOT).write(user);
-            ptr::addr_of_mut!(NAME).write(d.name);
-            let f = ptr::addr_of_mut!(FRAME) as *mut u64;
-            ptr::write_bytes(f, 0, FRAME_WORDS);
-            f.add(SP).write(sp);
-            f.add(PC).write(pc);
-            f.add(PSTATE).write(0); // EL0, interrupts on
-        }
-        switch_to(user);
-        unsafe { run_user() };
-        switch_to(root);
-        put("QK-DOMAIN ");
-        put(d.name);
-        match unsafe { ptr::addr_of!(OUTCOME).read() } {
-            End::Exit(code) => field("exit", code),
-            End::Killed(why, at) => { put(" killed="); put(why); field("at", at) }
-        }
-        put("\r\n");
+        if made == MOST { die("more domains than slots") }
+        let s = &mut slots[made];
+        s.root = user;
+        s.name = d.name;
+        s.top = d.parent.is_none();
+        s.frame[SP] = sp;
+        s.frame[PC] = pc;
+        s.frame[PSTATE] = 0; // EL0, interrupts on
+        if !queue.add(made) { die("the run queue refused a domain") }
+        made += 1;
     }
+
+    let frame = ptr::addr_of_mut!(FRAME) as *mut u64;
+    while let Some(i) = queue.next() {
+        let s = &mut slots[i];
+        unsafe {
+            ptr::addr_of_mut!(ROOT).write(s.root);
+            ptr::addr_of_mut!(NAME).write(s.name);
+            ptr::addr_of_mut!(TOP).write(s.top);
+            ptr::addr_of_mut!(ALIVE).write(queue.len() as u64 + 1);
+            ptr::copy_nonoverlapping(s.frame.as_ptr(), frame, FRAME_WORDS);
+        }
+        switch_to(s.root);
+        let began = now();
+        arm(began + slice);
+        unsafe { run_user() };
+        s.used += now() - began;
+        s.slices += 1;
+        unsafe { ptr::copy_nonoverlapping(frame, s.frame.as_mut_ptr(), FRAME_WORDS) };
+        match unsafe { ptr::addr_of!(OUTCOME).read() } {
+            End::Preempted => if !queue.add(i) { die("a domain was queued twice") },
+            End::Stop => { report(s, End::Stop); break }
+            end => report(s, end),
+        }
+    }
+    unsafe { asm!("msr cntv_ctl_el0, xzr", "isb") };
+    switch_to(root);
+    while let Some(i) = queue.next() { report(&slots[i], End::Preempted) }
     // Nothing a program did reached what it mustn't.
     put("QK-DONE");
     field("intact", Bundle::parse(image).is_ok() as u64);

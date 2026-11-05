@@ -9,25 +9,33 @@ FIRMWARE = "/usr/share/edk2/aarch64/QEMU_EFI.fd"
 sh = lambda c, **k: subprocess.run(c, shell=True, check=True, **k)
 work = tempfile.mkdtemp()
 
-# What each domain's end has to be, in the manifest's order.
+# What must become of each domain, in the manifest's order. They share the CPU now, so
+# the order they end in is not this one.
 WANT = [
-    ("root", "exit=0x0"), ("bad_pointers", "exit=0x0"), ("unknown_call", "exit=0x7"),
+    ("root", "stopped"), ("bad_pointers", "exit=0x0"), ("unknown_call", "exit=0x7"),
     ("read_kernel", "killed=data at=0x48000000"), ("write_kernel", "killed=data at=0x48000000"), ("touch_uart", "killed=data at=0x9000000"),
     ("write_text", "killed=data"), ("write_rodata", "killed=data"), ("exec_data", "killed=instruction"), ("exec_stack", "killed=instruction"),
     ("privileged", "killed=illegal"), ("stack_overflow", "killed=data"), ("null_jump", "killed=instruction at=0x0"),
-    ("spoof", "exit=0x0"), ("dirty_regs", "exit=0x0"), ("fresh_regs", "exit=0x0"), ("call_keeps_regs", "exit=0x0"), ("last", "exit=0x0"),
+    ("spoof", "exit=0x0"), ("dirty_regs", "exit=0x0"), ("spin", "running"), ("fresh_regs", "exit=0x0"), ("call_keeps_regs", "exit=0x0"),
+    ("mask_irq", "killed=illegal"), ("timer_off", "killed=illegal"), ("gic_off", "killed=illegal"),
+    ("touch_gicd", "killed=data at=0x8000000"), ("touch_gicr", "killed=data at=0x80a0000"), ("wait_forever", "killed=other"),
+    ("stop_refused", "exit=0x0"), ("call_spin", "running"), ("regs_a", "exit=0x0"), ("regs_b", "exit=0x0"), ("last", "exit=0x0"),
 ]
+# How often `regs_a`, `regs_b` and `spin` must really have been stopped. The programs
+# stop at 20 gaps in the clock, but a gap isn't a preemption: a busy host stops QEMU's
+# CPU too, and a guest can't tell. So this is the kernel's count, with room for that.
+STOPPED = 10
 
 sh("cargo build -q -p vimage")
 sh(f"rustc --edition 2024 -O -o {work}/machc tools/machc/machc.rs")
 sh(f"{work}/machc machine {work}/gen")
-env = dict(os.environ, QK_MANIFEST=f"{work}/gen/virt_manifest.rs")
+env = dict(os.environ, QK_MANIFEST=f"{work}/gen/virt_manifest.rs", QK_SPOIL="1")
 sh("touch src/main.rs && cargo build -q --release", cwd="kernel/qk-arch-aarch64", env=env)
 sh("cargo build -q --release --target aarch64-unknown-uefi", cwd="boot/loader")
 LOADER = "boot/loader/target/aarch64-unknown-uefi/release/loader.efi"
 KERNEL = "kernel/qk-arch-aarch64/target/aarch64-unknown-none/release/qk"
 
-images = {"hello": "hello", "last": "last"}
+images = {"hello": "hello"}
 images.update({n: n for n, _ in WANT if n not in ("root",)})
 parts = []
 for name in sorted(images):
@@ -46,10 +54,10 @@ wrong = 0
 def boot(name, cpu, el2):
     global wrong
     out = f"{work}/{name}.serial"
-    m = "virt,virtualization=on" if el2 else "virt"
+    m = "virt,gic-version=3" + (",virtualization=on" if el2 else "")
     c = ["qemu-system-aarch64", "-machine", m, "-cpu", cpu, "-m", "512M", "-bios", FIRMWARE, "-display", "none", "-monitor", "none", "-serial", f"file:{out}",
          "-no-reboot", "-drive", f"if=none,id=d,format=raw,readonly=on,file=fat:{esp}", "-device", "virtio-blk-pci,drive=d", "-device", "virtio-rng-pci"]
-    try: subprocess.run(c, timeout=120, capture_output=True)
+    try: subprocess.run(c, timeout=60, capture_output=True)
     except subprocess.TimeoutExpired: pass
     text = open(out, errors="replace").read()
     lines = [l.strip() for l in text.splitlines()]
@@ -57,11 +65,24 @@ def boot(name, cpu, el2):
     problems = []
     if not any(l.startswith("QK-BOOT") for l in mine): problems.append("no QK-BOOT")
     if any(l.startswith("QK-PANIC") for l in mine): problems.append([l for l in mine if "PANIC" in l][0])
+    ended = {l.split()[1]: l for l in mine if l.startswith("QK-DOMAIN")}
     domains = [l for l in mine if l.startswith("QK-DOMAIN")]
-    for i, (d, want) in enumerate(WANT):
-        got = domains[i] if i < len(domains) else "(nothing)"
-        if not got.startswith(f"QK-DOMAIN {d} ") or want not in got: problems.append(f"{d}: wanted {want}, got {got}")
-    if len(domains) != len(WANT): problems.append(f"{len(domains)} domains ended, not {len(WANT)}")
+    for d, want in WANT:
+        got = ended.get(d, "(nothing)")
+        if want not in got: problems.append(f"{d}: wanted {want}, got {got}")
+    if len(domains) != len(WANT): problems.append(f"{len(domains)} domains reported, not {len(WANT)}")
+    # A hundredth of a second each, and the same number of them for all who never end.
+    slices = lambda d: int(re.search(r"slices=(0x\w+)", ended.get(d, "slices=0x0"))[1], 16)
+    used = lambda d: int(re.search(r"used=(0x\w+)", ended.get(d, "used=0x0"))[1], 16)
+    boot_line = next((l for l in mine if l.startswith("QK-BOOT")), "")
+    slice = re.search(r"slice=(0x\w+)", boot_line)
+    for d in ("regs_a", "regs_b"):
+        if slices(d) < STOPPED: problems.append(f"{d} ended after {slices(d)} slices, so it wasn't stopped {STOPPED} times")
+    for a, b in (("spin", "call_spin"), ("root", "spin"), ("root", "call_spin")):
+        if abs(slices(a) - slices(b)) > 1: problems.append(f"unfair: {a} had {slices(a)} slices and {b} had {slices(b)}")
+    for d in ("spin", "call_spin"):
+        if slice and used(d) < slices(d) * int(slice[1], 16): problems.append(f"{d} was stopped early: {used(d)} ticks in {slices(d)} slices")
+    if slices("spin") < STOPPED: problems.append(f"spin only ran {slices('spin')} slices")
     if "QK-DONE intact=0x1" not in mine: problems.append("no QK-DONE intact=0x1")
     if "[root] hello from EL0" not in lines: problems.append("root said nothing")
     if not any(l.startswith("[spoof] ") for l in lines): problems.append("the spoof wasn't marked")
@@ -82,10 +103,25 @@ def boot(name, cpu, el2):
         print(f"{name}: ok, {len(domains)} domains")
     return mine
 
+# Everything needs a GICv3, and a machine without one has to be told so, not hang.
+def refused():
+    global wrong
+    out = f"{work}/gicv2.serial"
+    c = ["qemu-system-aarch64", "-machine", "virt,gic-version=2", "-cpu", "cortex-a57", "-m", "512M", "-bios", FIRMWARE, "-display", "none", "-monitor", "none", "-serial", f"file:{out}",
+         "-no-reboot", "-drive", f"if=none,id=d,format=raw,readonly=on,file=fat:{esp}", "-device", "virtio-blk-pci,drive=d", "-device", "virtio-rng-pci"]
+    try: subprocess.run(c, timeout=60, capture_output=True)
+    except subprocess.TimeoutExpired: pass
+    text = open(out, errors="replace").read()
+    if "QK-PANIC no GICv3" in text: print("GICv2: ok, refused")
+    else:
+        wrong += 1
+        print("GICv2: WRONG", *text.strip().splitlines()[-3:], sep="\n    ")
+
 first = boot("EL1", "max", False)
 for l in first: print("   ", l[:100])
 boot("EL2 with VHE", "max", True)
 boot("EL2 without VHE", "cortex-a57", True)
+refused()
 shutil.rmtree(work)
 print("wrong:", wrong)
 sys.exit(wrong)

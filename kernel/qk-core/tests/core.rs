@@ -1,7 +1,7 @@
 //! All of it against fake memory, with `walk` and the architecture's bit layout as
 //! the second opinion. A wrong bit here is a hole in every domain.
 use bootimage::{EXEC, Image, READ, WRITE, write::{Part, image}};
-use qk_core::{PAGE, Phys, frames::Frames, load::{Bad, load}, mmu::*, sys::*};
+use qk_core::{PAGE, Phys, frames::Frames, load::{Bad, load}, mmu::*, sched::{self, Queue}, sys::{self, *}};
 use std::collections::HashMap;
 
 /// Memory as the kernel finds it: full of whatever was there. A page reads as zero
@@ -216,4 +216,77 @@ fn calls_and_traps_decode() {
     for (ec, t) in [(0x15, Trap::Call), (0x20, Trap::Instruction), (0x24, Trap::Data), (0x22, Trap::Pc), (0x26, Trap::Sp), (0, Trap::Illegal), (0x18, Trap::Illegal), (0x3f, Trap::Other(0x3f))] {
         assert_eq!(classify(ec << 26 | 0x1ff), t);
     }
+}
+
+// Every order of stops and ends, for every small queue: the whole space, not a sample.
+// `limit` is how many were alive when each last left the CPU. All of those can go
+// first, once, and no more: that's what no one being passed over means.
+#[derive(Clone, Copy)]
+struct Turns { waited: [usize; 4], limit: [usize; 4], ended: [bool; 4] }
+impl Turns { fn alive(&self) -> usize { self.ended.iter().filter(|e| !**e).count() } }
+
+fn turns(running: Option<usize>, q: &mut Queue<4>, mut t: Turns, depth: usize, seen: &mut u64) {
+    *seen += 1;
+    if depth == 0 { return }
+    let Some(me) = running else {
+        let Some(id) = q.next() else { return assert_eq!(t.alive(), 0, "someone was lost") };
+        assert!(!t.ended[id], "{id} ran after it ended");
+        assert!(t.waited[id] < t.limit[id], "{id} waited {} turns behind {}", t.waited[id], t.limit[id]);
+        for i in 0..4 { t.waited[i] = if i == id { 0 } else { t.waited[i] + 1 } }
+        return turns(Some(id), q, t, depth - 1, seen);
+    };
+    let held: Vec<usize> = core::iter::from_fn(|| q.next()).collect();
+    for stop in [true, false] {
+        let (mut copy, mut t) = (Queue::<4>::new(), t);
+        for id in &held { assert!(copy.add(*id)) }
+        if stop {
+            t.limit[me] = t.alive();
+            assert!(copy.add(me));
+            assert!(!copy.add(me), "{me} queued twice");
+        } else { t.ended[me] = true }
+        turns(None, &mut copy, t, depth - 1, seen);
+    }
+}
+
+#[test]
+fn nobody_is_passed_over_or_comes_back() {
+    let mut seen = 0;
+    for n in 1..=4 {
+        let mut q = Queue::<4>::new();
+        for i in 0..n { assert!(q.add(i)) }
+        let mut ended = [false; 4];
+        for e in ended.iter_mut().skip(n) { *e = true }
+        turns(None, &mut q, Turns { waited: [0; 4], limit: [n; 4], ended }, 64, &mut seen);
+    }
+    println!("{seen} states"); assert!(seen > 10_000, "only {seen} states: this walked nothing");
+}
+
+#[test]
+fn a_queue_refuses_what_would_break_it() {
+    let mut q = Queue::<2>::new();
+    assert_eq!(q.next(), None);
+    assert!(q.add(1) && !q.add(1) && q.add(2) && !q.add(3));
+    assert_eq!(q.len(), 2);
+    assert_eq!((q.next(), q.next(), q.next()), (Some(1), Some(2), None));
+    assert!(q.is_empty());
+    // Round the end of its array, more than once.
+    for i in 0..9 { assert!(q.add(i)); assert_eq!(q.next(), Some(i)) }
+}
+
+#[test]
+fn a_slice_is_a_hundredth_and_needs_a_counter() {
+    assert_eq!(sched::slice(62_500_000), Some(625_000));
+    assert_eq!(sched::slice(1_000_000_000), Some(10_000_000));
+    assert_eq!(sched::slice(100), Some(1));
+    assert_eq!(sched::slice(99), None);
+    assert_eq!(sched::slice(0), None);
+}
+
+#[test]
+fn interrupts_and_stop_decode() {
+    assert_eq!(sys::interrupt(27), sys::Irq::Timer);
+    for id in 1020..=1023 { assert_eq!(sys::interrupt(id), sys::Irq::Spurious) }
+    assert_eq!(sys::interrupt(26), sys::Irq::Other(26));
+    assert_eq!(sys::interrupt(1019), sys::Irq::Other(1019));
+    assert_eq!(sys::decode(sys::SYS_STOP, 3, 0), sys::Call::Stop { leave: 3 });
 }

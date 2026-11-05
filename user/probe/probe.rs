@@ -8,9 +8,14 @@ use core::{arch::asm, panic::PanicInfo, ptr};
 
 const SYS_DEBUG: u64 = 26;
 const SYS_EXIT: u64 = 27;
+const SYS_STOP: u64 = 28;
 const REFUSED: u64 = u64::MAX;
 const KERNEL: u64 = 0x4800_0000;
 const UART: u64 = 0x0900_0000;
+const GICD: u64 = 0x0800_0000;
+const GICR: u64 = 0x080a_0000;
+/// Root, `spin` and `call_spin`: what's left when everything that ends has ended.
+const NEVER_END: u64 = 3;
 
 fn call(n: u64, a: u64, b: u64) -> u64 {
     let r: u64;
@@ -44,6 +49,10 @@ _start:
     dup v\n\().2d, x1
     .endr
     msr tpidr_el0, x1
+    mov x2, #(1 << 22)
+    msr fpcr, x2
+    mov x2, #(1 << 27)
+    msr fpsr, x2
     mov x8, #27
     mov x0, #0
     svc #0
@@ -65,6 +74,10 @@ _start:
     mov x9, v\n\().d[1]
     cbnz x9, 3f
     .endr
+    mrs x9, fpcr
+    cbnz x9, 5f
+    mrs x9, fpsr
+    cbnz x9, 5f
     mov x0, #0
     b 4f
 1:  mov x0, #1
@@ -72,6 +85,8 @@ _start:
 2:  mov x0, #2
     b 4f
 3:  mov x0, #3
+    b 4f
+5:  mov x0, #4
 4:  mov x8, #27
     svc #0
 "#);
@@ -116,18 +131,72 @@ _start:
     svc #0
 "#);
 
-#[cfg(not(any(probe = "dirty_regs", probe = "fresh_regs", probe = "call_keeps_regs")))]
+// Never ends, and is stopped with its marks in every register. It comes just before
+// `fresh_regs`, which starts as this is preempted and has to see none of them.
+#[cfg(probe = "spin")]
+core::arch::global_asm!(r#"
+    .global _start
+_start:
+    .irp n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30
+    mov x\n, #0x5a5a
+    .endr
+    .irp n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+    dup v\n\().2d, x1
+    .endr
+    msr tpidr_el0, x1
+    mov x2, #(1 << 22)
+    msr fpcr, x2
+    mov x2, #(1 << 27)
+    msr fpsr, x2
+1:  b 1b
+"#);
+// Each of these turns off something the timer needs, and then spins. If it's allowed
+// to, nothing stops it and the machine hangs.
+#[cfg(probe = "mask_irq")]
+core::arch::global_asm!(".global _start", "_start:", "msr daifset, #0xf", "1: b 1b");
+#[cfg(probe = "timer_off")]
+core::arch::global_asm!(".global _start", "_start:", "msr cntv_ctl_el0, xzr", "1: b 1b");
+#[cfg(probe = "gic_off")]
+core::arch::global_asm!(".global _start", "_start:", "msr icc_igrpen1_el1, xzr", "1: b 1b");
+#[cfg(probe = "wait_forever")]
+core::arch::global_asm!(".global _start", "_start:", "1: wfi", "b 1b");
+// Everything a program has, kept through being stopped and started, with another
+// doing the same to different values. See `regs.s`.
+#[cfg(probe = "regs_a")]
+core::arch::global_asm!(".set SEED, 0x100", ".set FPMODE, 1 << 22", ".set FPSTATUS, 1 << 27", ".set FLAGS, 0x9", include_str!("regs.s"));
+#[cfg(probe = "regs_b")]
+core::arch::global_asm!(".set SEED, 0x200", ".set FPMODE, 2 << 22", ".set FPSTATUS, 1", ".set FLAGS, 0x6", include_str!("regs.s"));
+
+#[cfg(not(any(probe = "dirty_regs", probe = "fresh_regs", probe = "call_keeps_regs", probe = "spin", probe = "mask_irq",
+              probe = "timer_off", probe = "gic_off", probe = "wait_forever", probe = "regs_a", probe = "regs_b")))]
 #[unsafe(no_mangle)]
 extern "C" fn _start() -> ! {
-    #[cfg(any(probe = "hello", probe = "last"))]
+    #[cfg(probe = "last")]
     { say("hello from EL0"); exit(0) }
+
+    // The top domain, which calls in a loop until the machine stops. So it's also
+    // the plainest case of a program that's never away from the kernel for long.
+    #[cfg(probe = "hello")]
+    {
+        say("hello from EL0");
+        loop { call(SYS_STOP, NEVER_END, 0); }
+    }
+    // The same, forever. A slice that restarted on every call would never end.
+    #[cfg(probe = "call_spin")]
+    { loop { call(1000, 0, 0); } }
+    #[cfg(probe = "stop_refused")]
+    { if call(SYS_STOP, 1000, 0) != REFUSED { exit(1) } exit(0) }
+    #[cfg(probe = "touch_gicd")]
+    { unsafe { ptr::write_volatile(GICD as *mut u32, 0) }; exit(99) }
+    #[cfg(probe = "touch_gicr")]
+    { unsafe { ptr::write_volatile(GICR as *mut u32, 0) }; exit(99) }
 
     #[cfg(probe = "bad_pointers")]
     {
         // The kernel reads these on a program's behalf, so it must look as EL0 would.
         let mine = "mine";
         let refused = [
-            (KERNEL, 16), (KERNEL + 0x2000, 16), (UART, 4), (0, 8), (0x4000_0000, 8), (u64::MAX - 3, 8), (0x7fff_ffff_0000, 8),
+            (KERNEL, 16), (KERNEL + 0x2000, 16), (UART, 4), (GICD, 4), (GICR, 4), (0, 8), (0x4000_0000, 8), (u64::MAX - 3, 8), (0x7fff_ffff_0000, 8),
             (mine.as_ptr() as u64, 4096 * 1024), (mine.as_ptr() as u64, u64::MAX),
         ];
         for (at, len) in refused { if call(SYS_DEBUG, at, len) != REFUSED { exit(1) } }
@@ -136,7 +205,7 @@ extern "C" fn _start() -> ! {
     }
     #[cfg(probe = "unknown_call")]
     {
-        for n in [0, 1, 2, 14, 25, 28, 1000, u64::MAX] { if call(n, 0, 0) != REFUSED { exit(1) } }
+        for n in [0, 1, 2, 14, 25, 29, 1000, u64::MAX] { if call(n, 0, 0) != REFUSED { exit(1) } }
         exit(7)
     }
     #[cfg(probe = "read_kernel")]

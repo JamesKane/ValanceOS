@@ -1,36 +1,81 @@
-user code runs at EL1              caught       thread 'access_means_what_the_architecture_says' (746280) panicked at kernel
-user data can run                  caught       thread 'access_means_what_the_architecture_says' (746464) panicked at kernel
-kernel data reachable from EL0     caught       thread 'the_kernels_pages_are_mapped_and_not_a_programs_to_read' (746653) pa
-kernel code readable from EL0      caught       thread 'the_kernels_pages_are_mapped_and_not_a_programs_to_read' (746837) pa
-read-only user pages writable      caught       thread 'access_means_what_the_architecture_says' (747016) panicked at kernel
-device memory cached               caught       thread 'access_means_what_the_architecture_says' (747200) panicked at kernel
-no access flag                     caught       thread 'access_means_what_the_architecture_says' (747384) panicked at kernel
-a mapping can be replaced          caught       thread 'mappings_agree_with_a_plain_list' (747571) panicked at kernel/qk-cor
-no check on alignment              caught       thread 'a_mapping_can_be_walked_and_never_replaced' (747749) panicked at ker
-no check on range                  caught       thread 'a_mapping_can_be_walked_and_never_replaced' (747933) panicked at ker
-new tables not zeroed              caught       thread 'a_clone_sees_the_kernel_and_keeps_its_own_mappings_to_itself' (74811
-a clone shares too much            caught       thread 'a_clone_sees_the_kernel_and_keeps_its_own_mappings_to_itself' (74830
-mapped means readable              caught       thread 'the_kernels_pages_are_mapped_and_not_a_programs_to_read' (748500) pa
-the copy stops at a page           caught       thread 'a_program_lands_where_it_says_as_it_says' (748678) panicked at kerne
-no guard page                      caught       thread 'a_program_cant_reach_the_kernels_tables_or_its_own_guard' (748861) p
-pages not cleared                  caught       thread 'a_program_lands_where_it_says_as_it_says' (749046) panicked at kerne
-everything is writable             caught       thread 'a_program_lands_where_it_says_as_it_says' (749230) panicked at kerne
-page 0 given out                   caught       thread 'frames_are_given_once_and_never_page_0' (749416) panicked at kernel/
-a data fault is a call             caught       thread 'calls_and_traps_decode' (749599) panicked at kernel/qk-core/tests/co
-kernel pages open to EL0           caught       bad_pointers: wanted exit=0x0, got QK-DOMAIN bad_pointers exit=0x1
-the UART open to EL0               caught       bad_pointers: wanted exit=0x0, got QK-DOMAIN bad_pointers exit=0x1
-user pointers trusted              caught       bad_pointers: wanted exit=0x0, got QK-DOMAIN bad_pointers exit=0x1
+user code runs at EL1              caught       thread 'access_means_what_the_architecture_says' (964048) panicked at kernel
+user data can run                  caught       thread 'access_means_what_the_architecture_says' (964244) panicked at kernel
+kernel data reachable from EL0     caught       thread 'the_kernels_pages_are_mapped_and_not_a_programs_to_read' (964447) pa
+kernel code readable from EL0      caught       thread 'the_kernels_pages_are_mapped_and_not_a_programs_to_read' (964643) pa
+read-only user pages writable      caught       thread 'access_means_what_the_architecture_says' (964832) panicked at kernel
+device memory cached               caught       thread 'access_means_what_the_architecture_says' (965029) panicked at kernel
+no access flag                     caught       thread 'access_means_what_the_architecture_says' (965225) panicked at kernel
+a mapping can be replaced          caught       thread 'mappings_agree_with_a_plain_list' (965433) panicked at kernel/qk-cor
+no check on alignment              caught       thread 'a_mapping_can_be_walked_and_never_replaced' (965620) panicked at ker
+no check on range                  caught       thread 'a_mapping_can_be_walked_and_never_replaced' (965816) panicked at ker
+new tables not zeroed              caught       thread 'a_clone_sees_the_kernel_and_keeps_its_own_mappings_to_itself' (96601
+a clone shares too much            caught       thread 'a_clone_sees_the_kernel_and_keeps_its_own_mappings_to_itself' (96620
+mapped means readable              caught       thread 'the_kernels_pages_are_mapped_and_not_a_programs_to_read' (966416) pa
+the copy stops at a page           caught       thread 'the_kernels_pages_are_mapped_and_not_a_programs_to_read' (966612) pa
+no guard page                      caught       thread 'a_program_cant_reach_the_kernels_tables_or_its_own_guard' (966797) p
+pages not cleared                  caught       thread 'a_program_lands_where_it_says_as_it_says' (966994) panicked at kerne
+everything is writable             caught       thread 'a_program_lands_where_it_says_as_it_says' (967190) panicked at kerne
+page 0 given out                   caught       thread 'frames_are_given_once_and_never_page_0' (967390) panicked at kernel/
+a data fault is a call             caught       thread 'calls_and_traps_decode' (967585) panicked at kernel/qk-core/tests/co
+a queue takes one twice            caught       thread 'nobody_is_passed_over_or_comes_back' (967783) panicked at kernel/qk-
+a full queue takes more            caught       thread 'a_queue_refuses_what_would_break_it' (967972) panicked at kernel/qk-
+the queue loses its place          caught       thread 'nobody_is_passed_over_or_comes_back' (968175) panicked at kernel/qk-
+the queue adds in the wrong place  caught       thread 'a_queue_refuses_what_would_break_it' (968364) panicked at kernel/qk-
+the slice is the wrong length      caught       thread 'a_slice_is_a_hundredth_and_needs_a_counter' (968561) panicked at ker
+a slice of nothing                 caught       thread 'a_slice_is_a_hundredth_and_needs_a_counter' (968757) panicked at ker
+the wrong timer line               caught       thread 'interrupts_and_stop_decode' (968957) panicked at kernel/qk-core/test
+spurious taken for a line          caught       thread 'interrupts_and_stop_decode' (969154) panicked at kernel/qk-core/test
+kernel pages open to EL0           caught       bad_pointers: wanted exit=0x0, got QK-DOMAIN bad_pointers exit=0x1 slices=0x
+the UART open to EL0               caught       root: wanted stopped, got (nothing)
+user pointers trusted              caught       bad_pointers: wanted exit=0x0, got QK-DOMAIN bad_pointers exit=0x1 slices=0x
 no limit on a debug write          caught       QK-PANIC panic
 a program's words not marked       caught       EL1: WRONG
-control characters pass            caught       spoof: wanted exit=0x0, got QK-DOMAIN last exit=0
-a fault resumes the program        caught       read_kernel: wanted killed=data at=0x48000000, got (nothing)
-E2H kept                           caught       root: wanted exit=0x0, got (nothing)
-no TLB flush between domains       caught       unknown_call: wanted exit=0x7, got QK-DOMAIN unknown_call exit=0x0
+control characters pass            caught       EL1: WRONG
+a fault resumes the program        caught       root: wanted stopped, got (nothing)
+E2H kept                           caught       root: wanted stopped, got (nothing)
+no TLB flush between domains       caught       root: wanted stopped, got (nothing)
 one set of tables for all          caught       QK-PANIC a program won't load
-the frame isn't cleared            caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x1
 runs at EL1                        caught       QK-PANIC trap vector=0x4 esr=0x8600000f far=0x101000 elr=0x101000
-vector registers not restored      caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x3
-TPIDR_EL0 not restored             caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x2
-a call clobbers a register         caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x1
+vector registers not restored      caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x3 slices=0x1 us
+TPIDR_EL0 not restored             caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x2 slices=0x1 us
+a call clobbers a register         caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x1 slices=0x1 us
+programs run masked                caught       root: wanted stopped, got (nothing)
+the timer is never armed           caught       root: wanted stopped, got (nothing)
+a call restarts the slice          caught       root: wanted stopped, got (nothing)
+half a slice                       caught       EL1: WRONG
+EL0 can stop the timer             caught       root: wanted stopped, got (nothing)
+EL0 can't read the clock           caught       regs_a: wanted exit=0x0, got QK-DOMAIN regs_a killed=illegal at=0x80a0000 sl
+EL0 can mask interrupts            caught       root: wanted stopped, got (nothing)
+WFI waits at EL0                   caught       root: wanted stopped, got (nothing)
+no end of interrupt                caught       root: wanted stopped, got (nothing)
+EOI split by the firmware's mode   caught       root: wanted stopped, got (nothing)
+EOI mode left as it was found      caught       root: wanted stopped, got (nothing)
+the timer left open to EL0         caught       root: wanted stopped, got (nothing)
+the line left high                 survives, as it must 
+the timer left in group 0          caught       root: wanted stopped, got (nothing)
+the timer not enabled              caught       root: wanted stopped, got (nothing)
+the CPU masks every priority       caught       root: wanted stopped, got (nothing)
+group 1 off at the CPU             caught       root: wanted stopped, got (nothing)
+group 1 off at the distributor     caught       root: wanted stopped, got (nothing)
+the redistributor left asleep      caught       root: wanted stopped, got (nothing)
+the line left as it was found      survives, as it must 
+priority left as it was found      caught       root: wanted stopped, got (nothing)
+EL1 not given the GIC              survives, as it must 
+the kernel starts unmasked         survives, as it must 
+the distributor open to EL0        caught       root: wanted stopped, got (nothing)
+redistributors open to EL0         caught       bad_pointers: wanted exit=0x0, got QK-DOMAIN bad_pointers exit=0x1 slices=0x
+programs reach up into the GIC     caught       QK-PANIC a program won't load
+state not kept at a switch         caught       root: wanted stopped, got (nothing)
+state not brought back             caught       root: wanted stopped, got QK-DOMAIN root killed=instruction at=0x0 slices=0x
+the frame kept short               caught       regs_a: wanted exit=0x0, got QK-DOMAIN regs_a exit=0x3 slices=0x2 used=0x991
+fpcr not restored                  caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x4 slices=0x1 us
+fpsr not restored                  caught       fresh_regs: wanted exit=0x0, got QK-DOMAIN fresh_regs exit=0x4 slices=0x1 us
+the flags lost                     caught       regs_a: wanted exit=0x0, got QK-DOMAIN regs_a exit=0x6 slices=0x6 used=0x2fd
+the stack pointer lost             caught       exec_data: wanted killed=instruction, got QK-DOMAIN exec_data killed=data at
+a preempted domain is dropped      caught       root: wanted stopped, got (nothing)
+the same one runs again            caught       root: wanted stopped, got (nothing)
+slices not counted                 caught       EL1: WRONG
+anyone can stop the machine        caught       root: wanted stopped, got QK-DOMAIN root running slices=0x1 used=0x9a6525
+stop ignores who's left            caught       bad_pointers: wanted exit=0x0, got QK-DOMAIN bad_pointers running slices=0x0
 WXN off                            survives, as it must 
 wrong: 0
