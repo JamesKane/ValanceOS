@@ -117,8 +117,33 @@ def inst_rows():
             else: loop = None
     return out
 
+# The devicetree (BSD-3-Clause) and its dual-licensed headers. Nothing else in
+# ../linux is read, and sky1-power.h is GPL: its numbers come from sky1-soc/01.
+DTSI = Path("../linux/arch/arm64/boot/dts/cix/sky1.dtsi").read_text()
+assert DTSI.startswith("// SPDX-License-Identifier: BSD-3-Clause")
+HEADERS = Path("../AbyssBSD/src/sys/contrib/device-tree/include/dt-bindings")
+def node(base):
+    m = re.search(rf"@{base:x}\s*\{{", DTSI)
+    if not m: return None
+    i, depth = m.end(), 1
+    while depth:
+        depth += (DTSI[i] == "{") - (DTSI[i] == "}")
+        i += 1
+    return DTSI[m.end():i]
+def defines(path):
+    text = (HEADERS / path).read_text()
+    assert "BSD-2-Clause" in text.splitlines()[0], path
+    return {m[1]: int(m[2], 0) for m in re.finditer(r"#define\s+(\w+)\s+(\w+)", text) if m[2][0].isdigit()}
+
 lines_checked = 0
 for name, base, nums, source in inst_rows():
+    if source == "sky1.dtsi":
+        said = [int(x) for x in re.findall(r"GIC_SPI (\d+)", node(base) or "")]
+        lines_checked += len(nums)
+        if said != nums:
+            wrong += 1
+            print(f"{name}: lines {nums}, and the devicetree says {said}")
+        continue
     d, n_ = source.split("/")
     spec = next((SPECS / d).glob(n_ + "*")).read_text().splitlines()
     # A mailbox's registers start 0x80 in, and the spec gives the page.
@@ -147,5 +172,29 @@ for name, base, nums, source in inst_rows():
             wrong += 1
             print(f"{name}: line {n} isn't an SPI in {source}")
 
-print(f"{checked} registers and {lines_checked} lines compared with their specs, {wrong} wrong")
+# Supplies whose numbers come from those headers.
+clocks, resets = defines("clock/cix,sky1.h"), defines("reset/cix,sky1-system-control.h")
+supplies_checked = 0
+for kind, n, table, macro, want in (
+    [("uart_func", i, clocks, f"CLK_TREE_FCH_UART{i}_FUNC", "SCMI clock") for i in range(4)] +
+    [("uart_apb", i, clocks, f"CLK_TREE_FCH_UART{i}_APB", "SCMI clock") for i in range(4)] +
+    [("uart_func_rst", i, resets, f"SW_UART{i}_RST_FUNC_N", "FCH reset") for i in range(4)] +
+    [("uart_apb_rst", i, resets, f"SW_UART{i}_RST_APB_N", "FCH reset") for i in range(4)] +
+    [("i3c_func", i, clocks, f"CLK_TREE_FCH_I3C{i}_FUNC", "SCMI clock") for i in range(2)] +
+    [("i3c_apb", i, clocks, f"CLK_TREE_FCH_I3C{i}_APB", "SCMI clock") for i in range(2)] +
+    [("i3c_apb_rst", i, resets, f"SW_I3C{i}_RST_APB_N", "FCH reset") for i in range(2)]):
+    m = re.search(rf"supply {kind}{{n}} .*note {want} (\d+)\+{{n}}", sky1)
+    supplies_checked += 1
+    if not m or int(m[1]) + n != table[macro]:
+        wrong += 1
+        print(f"{kind}{n}: the header says {macro} is {table[macro]}")
+
+for i in range(2):
+    for x, macro, off in (("g", f"SW_I3C{i}_RST_FUNC_G_N", 0), ("i", f"SW_I3C{i}_RST_FUNC_I_N", 1)):
+        supplies_checked += 1
+        if not re.search(rf"supply i3c_{x}_rst{{n}} .*note FCH reset {{n}}\*2" + ("\\+1" if off else "$"), sky1, re.M) or resets[macro] != i * 2 + off:
+            wrong += 1
+            print(f"i3c_{x}_rst{i}: the header says {macro} is {resets[macro]}")
+
+print(f"{checked} registers, {lines_checked} lines and {supplies_checked} supplies compared with their sources, {wrong} wrong")
 sys.exit(1 if wrong else 0)

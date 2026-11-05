@@ -24,6 +24,11 @@ fn sky1_is_valid_and_says_what_was_described() {
     assert_eq!(M.instances[inst("npu")].streams, [30]);
     assert_eq!(M.instances[inst("spi0")].lines, [294], "an SPI number, not the GSIV of 326");
     assert_eq!(M.instances[inst("vpu")].lines, [326]);
+    assert_eq!(M.instances[inst("uart2")].base, 0x040d0000, "the board's console");
+    assert_eq!(M.instances[inst("uart2")].lines, [298]);
+    assert_eq!(M.instances[inst("pcie_x1_1")].lines, [445, 446, 447, 448]);
+    assert!(M.instances[inst("pcie_x8")].confined);
+    assert_eq!(M.instances[inst("gic_its")].domain, None, "the kernel's");
 }
 
 /// The slots `Grants::take` hands out are the slots the kernel fills, read

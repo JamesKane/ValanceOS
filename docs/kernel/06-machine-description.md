@@ -77,10 +77,16 @@ on the instances each chip describes, out of 46, 284 and 172 distinct blocks. So
 graph check passing says that much of the chip is sound, no more.
 
 A window has to hold all of a block to claim it, so a mistyped base leaves the
-block unclaimed. **Sky1 is `coverage complete`:** 34 of its 46 blocks are claimed,
-by 46 instances, each with a source. The other 12, the UARTs, I3C, PCIe controllers
-and MSI controller, have no clean spec, and each says so. Nothing is guessed for
-them. They are the dirty room's list. Q8B and K3 don't claim completeness yet.
+block unclaimed. **Sky1 is `coverage complete`:** all 68 of its blocks are claimed, by
+71 instances, each with a source, and nothing is `unclaimed`. Q8B and K3 don't claim
+completeness yet.
+
+The importer had been dropping blocks. It read `reg` a line at a time, so a property
+over several lines kept only its first window, and a bare `0` made it discard a node.
+That hid 22 blocks: each PCIe controller's ECAM, RCSU and message windows, and the
+GIC. Overlap and coverage had been passing on an incomplete chip. `sky1.dtsi` also has a
+typo, `0x0a0600340`, nine digits in a 32-bit cell, corrected in the importer as a
+named erratum, since a map is never typed.
 
 Claimed isn't the same as driven. The new instances have no class or type, so the
 generated Rust didn't change by a byte. A claim says who owns a window and what
@@ -150,7 +156,7 @@ What the kernel builds at boot, for a chip that's stated in full: domains, suppl
 instances and grants, in `runtime/manifest`. It's plain `static` data linked into the
 kernel, so nothing parses it. A manifest with holes in it would be believed, so
 `machc` writes one only for a `coverage complete` chip, which today means Sky1:
-14 domains, 45 supplies, 46 instances, 4 endpoints and 35 grants.
+14 domains, 72 supplies, 71 instances, 4 endpoints and 35 grants.
 
 **Slots have one source.** `Grants::take` hard-codes slot numbers, so `port(2)` is only
 true if the kernel put that port in slot 2. `machc` works out each domain's grants
@@ -160,11 +166,11 @@ out of the generated Rust and compares them.
 **`Manifest::validate` doesn't trust `machc`.** It's a second statement of the rules on
 the finished tables, with no heap, for the kernel to run at boot. Its tests break each
 rule in the real Sky1 tables, and `docs/evidence/manifest/mutants.py` breaks the
-description and the generator 13 ways, and `calls.py` the endpoint rules 12 more.
+description and the generator 17 ways, and `calls.py` the endpoint rules 12 more.
 
 Interrupt lines are GIC SPI numbers, and SPI and GSIV differ by 32 and sit side by
-side in the spec tables. `check.py` holds each of the 34 lines to the number in its
-own instance's row. Stream IDs have no such check: the tests pin a sample.
+side in the spec tables. `check.py` holds each of the 60 lines to the number in its
+own instance's row or devicetree node, and 26 supplies to the clock and reset headers. Stream IDs have no such check: the tests pin a sample.
 
 Not done yet:
 
@@ -202,12 +208,12 @@ dependents, and a teardown bound.
 
 | | Sky1 | Q8B | K3 |
 |---|---|---|---|
-| Masters described | 11 | 8 | 9 |
+| Masters described | 15 | 8 | 9 |
 | Unconfined | 4 | 4 | **9, all of them** |
-| Largest bundle | 3 supplies | 2 | 1 |
-| Teardown bound | 153 units | 45 | 39 |
+| Largest bundle | 5 supplies | 2 | 1 |
+| Teardown bound | 240 units | 45 | 39 |
 
-Sky1's largest bundle has 3 supplies, and the checker's kernel has room for 2
+Sky1's largest bundle has 5 supplies, and the checker's kernel has room for 2
 parents, so a real kernel needs a larger limit or nested bundles. The teardown
 bound is a formula, two units per dependent and one per lease, that hasn't been
 checked against `advance` at this scale.
@@ -218,10 +224,10 @@ checked against `advance` at this scale.
   display and GPU, which come from ACPI, so those are entered by hand with a
   source. It also lacks what only the specs list, such as the audio island, XSPI,
   GPT and DP. Coverage means the map, so those aren't checked as missing.
-- **Three facts are unsettled, and marked in `sky1.mach`:** who switches the FCH
-  domain, so `fch` has no path; whether the peripheral DMA is behind an SMMU, so
-  it's a fourth unconfined Master; and the clocks of the SE and sensor mailboxes,
-  which no spec states, so they're `needs always`.
+- **Two facts are unsettled, and marked in `sky1.mach`:** who switches the FCH domain,
+  so `fch` has no path, and whether the peripheral DMA is behind an SMMU, so it's a
+  fourth unconfined Master. The devicetree has no SMMU nodes, so that one needs the
+  board's IORT. Only PCIe x8 states a power domain.
 - **Sky1's classes hold fixed offsets only.** Most of a DPU sits in slots found
   at run time, so `LinlonD6` is its GCU, and `start` and `stop` are the mode word
   alone. A real stop takes the blocks down first (`linlon-dpu/03`), which needs

@@ -22,7 +22,7 @@ Sources:
 | Q | `../AbyssBSD/docs/boards/radxa-dragon-q8b/`, measured on the board |
 | K | `../chinese-wall/specs/spacemit-k3/` |
 | M | `../spacemit-docs-chip/en/key_stone/k3/`, SpacemiT's public manual |
-| T | vendor `k3.dtsi`, GPL-2.0 OR MIT, which the K3 spec lists as readable. Its five power-domain names are from `k3_pmu.h`, GPL-2.0: facts only |
+| T | vendor `k3.dtsi`, GPL-2.0 OR MIT, which the K3 spec lists as readable. Its power-domain names and MPXY channel are taken under MIT |
 | A | `../AbyssBSD-Rust/docs/adr/0017-rv64-reference-board-bpi-sm10.md` |
 
 ## What qOS promises on K3

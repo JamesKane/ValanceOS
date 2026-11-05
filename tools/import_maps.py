@@ -3,7 +3,7 @@
 
 A mistyped address would make every check pass on fiction, so maps are imported
 and never typed. Only facts are taken: name, base, size.
-  sky1  ../linux/arch/arm64/boot/dts/cix/sky1.dtsi (BSD-3-Clause)
+  sky1  ../linux/arch/arm64/boot/dts/cix/sky1.dtsi (BSD-3-Clause, the only file read there)
   q8b   ../AbyssBSD/docs/boards/radxa-dragon-q8b/dumps/dt/live.dts, from the board
   k3    SpacemiT's manual, section 6.1
 """
@@ -17,8 +17,17 @@ def dts(text, addr_cells=2, size_cells=2):
     buses that aren't memory-mapped (i2c, spmi, ...) have tiny or odd regs and
     are dropped by requiring a plausible base."""
     out, stack = [], []
+    # A property can run over several lines, and a block's windows are often
+    # listed that way: join each up to its semicolon, or all but the first is lost.
+    lines, held = [], None
     for line in text.splitlines():
-        s = line.strip()
+        s = re.sub(r"/\*.*?\*/", "", line).strip()
+        if held is not None:
+            held += " " + s
+            if s.endswith(";"): lines.append(held); held = None
+        elif re.match(r"reg\s*=", s) and not s.endswith(";"): held = s
+        else: lines.append(s)
+    for s in lines:
         m = re.match(r"(?:[\w,-]+:\s*)?([\w,.+-]+)@([0-9a-fA-F,]+)\s*\{", s)
         if m:
             stack.append(m.group(1) + "@" + m.group(2)); continue
@@ -26,7 +35,7 @@ def dts(text, addr_cells=2, size_cells=2):
         if s.startswith("};") and stack: stack.pop(); continue
         m = re.match(r"reg\s*=\s*(.*?);?$", s)
         if m and stack and stack[-1]:
-            cells = [int(x, 16) for x in re.findall(r"0x[0-9a-fA-F]+", m.group(1))]
+            cells = [int(x, 0) for x in re.findall(r"\b(?:0x[0-9a-fA-F]+|\d+)\b", m.group(1))]
             n = addr_cells + size_cells
             if not cells or len(cells) % n: continue
             parents = [p for p in stack[:-1] if p]
@@ -49,8 +58,20 @@ def k3():
         out.append((re.sub(r"\W", "_", name), int(c[2].replace("_", ""), 16), int(c[3].replace("_", ""), 16)))
     return out
 
+def sky1():
+    t = (ROOT / "linux/arch/arm64/boot/dts/cix/sky1.dtsi").read_text()
+    # Errata in the source, each by name. A map is imported and never typed, so a
+    # fix goes here, with its reasoning, and fails loudly once it's no longer needed.
+    # pcie_x2_rc's RCSU cells have a digit too many, which is nine in a 32-bit cell
+    # and lands in DRAM. x4's 0x40 bytes end at 0x340 and x1_0's start at 0x360, so
+    # the gap is exactly the 0x20 these ask for.
+    for wrong, right in [("0x0a0600340", "0x0a060340"), ("0x0a0600440", "0x0a060440")]:
+        assert t.count(wrong) == 1, wrong
+        t = t.replace(wrong, right)
+    return dts(t)
+
 maps = {
-    "sky1": dts((ROOT / "linux/arch/arm64/boot/dts/cix/sky1.dtsi").read_text()),
+    "sky1": sky1(),
     "q8b": dts((ROOT / "AbyssBSD/docs/boards/radxa-dragon-q8b/dumps/dt/live.dts").read_text()),
     "k3": k3(),
 }

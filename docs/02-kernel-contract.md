@@ -111,20 +111,18 @@ Also carried from `kernel/` and needing a decision here:
 
 ## Provenance
 
-`kernel/README.md` records that Sky1 power-domain numbers came from `sky1-power.h`, and K3's five power-domain names from `k3_pmu.h`, both marked GPL-2.0, read directly. That is at odds with X.13.
+Some facts in `machine/` were first read from two GPL-only headers, `sky1-power.h` and `k3_pmu.h`, which X.13 doesn't allow. **Both are resolved (V-21), and neither header is needed:**
 
-- The map importer is clean: it reads the BSD-3-Clause `sky1.dtsi`, SpacemiT's manual and a board dump, and nothing GPL.
-- The README says the specs record the Sky1 numbers too. A search during the merge missed them, but they are there: `sky1-soc/01` 1.3.3 has every power domain, in agreement with `machine/`, and `sky1.mach` now cites it. One was wrong on its path: `pd_mmhub_smmu` said mailbox, and power domains go over SMC.
-- K3's spec for these, `spacemit-k3/14-power-domains.md`, is marked "not started". So no clean-room source exists for those names.
-
-Only facts were taken, and only a handful. But the clean-room process exists so that this doesn't need arguing. The owner ruled (V-21): route them through `chinese-wall`. Sky1's are through. K3's need a dirty-room session, and until it has run they stay marked here as unresolved.
+- Sky1's power-domain numbers are in `sky1-soc/01` 1.3.3, in agreement with `machine/`, and `sky1.mach` cites it. One was wrong on its path: `pd_mmhub_smmu` said mailbox, and power domains go over SMC.
+- K3's five domain names and its MPXY channel are in the vendor devicetree, `k3.dtsi`, `k3-dp0.dtsi` and `k3-dp1.dtsi`, which are `GPL-2.0 OR MIT`, taken under MIT.
+- The map importer reads the BSD-3-Clause `sky1.dtsi`, SpacemiT's manual and a board dump, and nothing GPL.
 
 ## What's next for the kernel
 
 In order.
 
 1. `vcore::session`: CDS §6 on `Link`, `WaitSet` and capability calls. **Measured on the fake kernel, 2026-11-05:** opens, calls, deposits, deaths and a lying peer (`lib/vcore/tests/session.rs`), and `session-check`. `vcore::wait::Loop` (C.12) runs above it. Left: what an open can make a service fund (V-23), and completions (C.11).
-2. `machc`: every block of Sky1 is now claimed, or says why not (`kernel/06`). Its classes are written out from their specs, and their offsets are checked against them. Sky1 has a kernel manifest, checked twice (`kernel/06`). Left: the 12 blocks with no spec, the other two chips, and in the manifest budgets and images.
+2. `machc`: every block of Sky1 is claimed (`kernel/06`). Its classes are written out from their specs, and their offsets are checked against them. Sky1 has a kernel manifest, checked twice (`kernel/06`). Left: the other two chips, and in the manifest budgets and images.
 3. `qk-core` from `experiments/lease`, booted on QEMU.
 4. The address-space group (Q-15 to Q-18), with Q-12 and Q-14, for M2.
 5. Q-13's design and checker.

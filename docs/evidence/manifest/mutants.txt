@@ -3,12 +3,16 @@ the VPU's line as GSIV             caught
 a DPU line stride                  caught     dpu1: line 317, and linlon-dpu/08 says [318]
 sensor mailbox lines swapped       caught     mbox_sfh_rx: line 390, and sky1-soc/01 says [391]
 PM mailbox lines swapped           caught     mbox_pm: line 359, and sky1-soc/01 says [363]
-the AEU's stream given to a DPU    caught     thread 'sky1_is_valid_and_says_what_was_described' (700617) panicked at 
-the NPU's stream                   caught     thread 'main' (700633) panicked at experiments/manifest/build.rs:11:5:
-a duplicate line                   caught     thread 'main' (700701) panicked at experiments/manifest/build.rs:11:5:
-slots drift from the code          caught     thread 'the_slots_in_the_code_are_the_slots_in_the_manifest' (700997) pa
-confined from nothing              caught     thread 'every_rule_can_fail' (701225) panicked at experiments/manifest/t
-children before parents            caught     thread 'sky1_is_valid_and_says_what_was_described' (701454) panicked at 
-a port on the wrong instance       caught     thread 'every_rule_can_fail' (701683) panicked at experiments/manifest/t
-a child held by nobody             caught     thread 'every_endpoint_is_answered_and_nobody_waits_on_themselves' (7019
+the AEU's stream given to a DPU    caught     thread 'sky1_is_valid_and_says_what_was_described' (721907) panicked at 
+the NPU's stream                   caught     thread 'main' (721923) panicked at experiments/manifest/build.rs:11:5:
+a duplicate line                   caught     thread 'main' (721991) panicked at experiments/manifest/build.rs:11:5:
+a UART line off by one             caught     uart0: lines [297], and the devicetree says [296]
+a UART clock from the wrong table  caught     uart_func0: the header says CLK_TREE_FCH_UART0_FUNC is 263
+an I3C reset misnumbered           caught     i3c_apb_rst0: the header says SW_I3C0_RST_APB_N is 9
+a PCIe line wrong                  caught     pcie_x1_1: lines [445, 446, 447, 449], and the devicetree says [445, 446
+slots drift from the code          caught     thread 'the_slots_in_the_code_are_the_slots_in_the_manifest' (722276) pa
+confined from nothing              caught     thread 'sky1_is_valid_and_says_what_was_described' (722505) panicked at 
+children before parents            caught     thread 'a_bundle_has_to_supply_what_the_manifest_names' (722730) panicke
+a port on the wrong instance       caught     thread 'every_rule_can_fail' (722961) panicked at experiments/manifest/t
+a child held by nobody             caught     thread 'every_rule_can_fail' (723189) panicked at experiments/manifest/t
 uncaught: 0

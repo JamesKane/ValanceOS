@@ -82,9 +82,8 @@ Q8B facts come from AbyssBSD's measured board notes, and K3 facts from the
 specs, SpacemiT's public manual and its dual-licensed devicetree. Sky1's come
 from VectraOS's measured board notes, the clean-room
 specs in `../chinese-wall/specs/`, and the Sky1 devicetree in `../linux`,
-the BSD-3-Clause `sky1.dtsi` plus power-domain numbers from `sky1-power.h`
-(which that tree marks GPL-2.0-only, and the specs also record). K3's five
-power-domain names come from `k3_pmu.h`, also GPL-2.0. `machine/maps` holds
+the BSD-3-Clause `sky1.dtsi`, and that file alone. Power-domain numbers are from
+the specs, and K3's domain names from its devicetree under MIT (V-21). `machine/maps` holds
 only names, addresses and sizes, imported from those sources and from the Q8B's
 firmware devicetree, dumped on the board. Only facts were taken. No driver
 source was read and no code was copied.

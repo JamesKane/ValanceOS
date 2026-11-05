@@ -1,6 +1,8 @@
 # SpacemiT K3 on a BPI-SM10. Addresses are the manual's map (maps/k3.map).
 # A paper description: nothing here has run. Masters are from the vendor
 # devicetree, where only PCIe has an IOMMU mapping and the IOMMU is disabled.
+# Power domains and the MPXY channel are from that devicetree too, under its MIT
+# option: k3.dtsi, k3-dp0.dtsi and k3-dp1.dtsi.
 machine k3 {
   isa riscv64
   ids 400

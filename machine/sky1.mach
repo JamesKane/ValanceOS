@@ -39,6 +39,20 @@ machine sky1 {
     supply spi_clk{n} clock by power under fch through mbox_pm note SCMI clock 250+{n}
     supply spi_rst{n} reset by power under fch through rst_fch note FCH reset 16+{n}
   }
+  for n in 0..4 {
+    supply uart_func{n} clock by power under fch through mbox_pm note SCMI clock 263+{n}
+    supply uart_apb{n} clock by power under fch through mbox_pm note SCMI clock 246+{n}
+    supply uart_func_rst{n} reset by power under fch through rst_fch note FCH reset 4+{n}
+    supply uart_apb_rst{n} reset by power under fch through rst_fch note FCH reset 12+{n}
+  }
+  for n in 0..2 {
+    supply i3c_func{n} clock by power under fch through mbox_pm note SCMI clock 237+{n}
+    supply i3c_apb{n} clock by power under fch through mbox_pm note SCMI clock 244+{n}
+    supply i3c_apb_rst{n} reset by power under fch through rst_fch note FCH reset 9+{n}
+    supply i3c_g_rst{n} reset by power under fch through rst_fch note FCH reset {n}*2
+    supply i3c_i_rst{n} reset by power under fch through rst_fch note FCH reset {n}*2+1
+  }
+  supply pd_pcie0 power by power through scmi_smc note SCMI 1
   # One clock and one reset for all four: asserting it resets them all.
   supply gpio_clk clock by power under fch through mbox_pm note SCMI clock 262
   supply gpio_rst reset by power under fch through rst_fch note FCH reset 26
@@ -198,11 +212,6 @@ machine sky1 {
     lines 327
     streams 0x1e
   }
-  instance pcie {
-    master through via smmu_pcie
-    needs always
-    domain storage
-  }
   instance xhci {
     master unknown
     needs always
@@ -261,8 +270,8 @@ machine sky1 {
     source S sky1-peripherals/05
     lines none
   }
-  # No spec says whether this reaches memory through an SMMU, so it's unknown,
-  # and the report says unconfined. That's the claim that can be defended.
+  # Whether this reaches memory through an SMMU is in the board's IORT, and the
+  # devicetree has no SMMU nodes, so it's unknown, and the report says unconfined.
   instance dma {
     regs 0x04190000 0x10000
     master unknown
@@ -279,7 +288,7 @@ machine sky1 {
     lines none
   }
 
-  # Other processors' mailboxes. The spec states no clock or reset for them.
+  # Other processors' mailboxes. Neither spec nor devicetree states a clock or reset.
   for n in 0..2 {
     instance mbox_se{n} {
       regs 0x05060000+{n}*0x10000 0x10000
@@ -305,20 +314,177 @@ machine sky1 {
     source S sky1-soc/01 1.1
   }
 
-  # In the map, with no clean spec yet. Each is a job for the dirty room, and
-  # nothing is guessed here in the meantime.
-  unclaimed serial_40b0000 no spec: sky1-peripherals covers no UART
-  unclaimed serial_40c0000 no spec: sky1-peripherals covers no UART
-  unclaimed serial_40d0000 no spec: sky1-peripherals covers no UART
-  unclaimed serial_40e0000 no spec: sky1-peripherals covers no UART
-  unclaimed i3c_40f0000 no spec for I3C
-  unclaimed i3c_4100000 no spec for I3C
-  unclaimed pcie_a010000 no spec for the PCIe controllers
-  unclaimed pcie_a070000 no spec for the PCIe controllers
-  unclaimed pcie_a0c0000 no spec for the PCIe controllers
-  unclaimed pcie_a0d0000 no spec for the PCIe controllers
-  unclaimed pcie_a0e0000 no spec for the PCIe controllers
-  unclaimed msi_controller_e050000 no spec for the MSI controller
+  # D is the devicetree. These nodes state their clocks but no resets, and the
+  # resets are by name in the FCH header.
+  for n in 0..4 {
+    instance uart{n} {
+      regs 0x040b0000+{n}*0x10000 0x1000
+      needs uart_func{n} uart_apb{n} uart_func_rst{n} uart_apb_rst{n}
+      domain bus
+      lines 296+{n}
+      source D sky1.dtsi
+    }
+  }
+  for n in 0..2 {
+    instance i3c{n} {
+      regs 0x040f0000+{n}*0x10000 0x10000
+      needs i3c_func{n} i3c_apb{n} i3c_apb_rst{n} i3c_g_rst{n} i3c_i_rst{n}
+      domain bus
+      lines 300+{n}
+      source D sky1.dtsi
+    }
+  }
+
+  # The GIC is the kernel's, so these have no domain. The kernel owns interrupts,
+  # and message-signalled ones come through the ITS.
+  instance gic_dist {
+    regs 0x0e010000 0x10000
+    needs always
+    lines none
+    source D sky1.dtsi
+  }
+  instance gic_redist {
+    regs 0x0e090000 0x300000
+    needs always
+    lines none
+    source D sky1.dtsi
+  }
+  instance gic_its {
+    regs 0x0e050000 0x30000
+    needs always
+    lines none
+    source D sky1.dtsi
+  }
+
+  # Five root complexes on Cadence cores. Each has registers, an ECAM window and a
+  # message window. Only x8 states a power domain. Their RCSU windows are less than
+  # a page, and four share one, so each page is held whole.
+  instance pcie_x8 {
+    regs 0x0a010000 0x10000
+    master through via smmu_pcie
+    needs pd_pcie0
+    domain storage
+    lines 407 408 409 410
+    source D sky1.dtsi
+  }
+  instance pcie_x8_cfg {
+    regs 0x2c000000 0x4000000
+    needs pd_pcie0
+    domain storage
+    lines none
+    source D sky1.dtsi
+  }
+  instance pcie_x8_msg {
+    regs 0x60000000 0x100000
+    needs pd_pcie0
+    domain storage
+    lines none
+    source D sky1.dtsi
+  }
+  instance pcie_x4 {
+    regs 0x0a070000 0x10000
+    master through via smmu_pcie
+    needs always
+    domain storage
+    lines 417 418 419 420
+    source D sky1.dtsi
+  }
+  instance pcie_x4_cfg {
+    regs 0x29000000 0x3000000
+    needs always
+    domain storage
+    lines none
+    source D sky1.dtsi
+  }
+  instance pcie_x4_msg {
+    regs 0x50000000 0x100000
+    needs always
+    domain storage
+    lines none
+    source D sky1.dtsi
+  }
+  instance pcie_x2 {
+    regs 0x0a0c0000 0x10000
+    master through via smmu_pcie
+    needs always
+    domain storage
+    lines 427 428 429 430
+    source D sky1.dtsi
+  }
+  instance pcie_x2_cfg {
+    regs 0x26000000 0x3000000
+    needs always
+    domain storage
+    lines none
+    source D sky1.dtsi
+  }
+  instance pcie_x2_msg {
+    regs 0x40000000 0x100000
+    needs always
+    domain storage
+    lines none
+    source D sky1.dtsi
+  }
+  instance pcie_x1_0 {
+    regs 0x0a0d0000 0x10000
+    master through via smmu_pcie
+    needs always
+    domain storage
+    lines 436 437 438 439
+    source D sky1.dtsi
+  }
+  instance pcie_x1_0_cfg {
+    regs 0x20000000 0x3000000
+    needs always
+    domain storage
+    lines none
+    source D sky1.dtsi
+  }
+  instance pcie_x1_0_msg {
+    regs 0x30000000 0x100000
+    needs always
+    domain storage
+    lines none
+    source D sky1.dtsi
+  }
+  instance pcie_x1_1 {
+    regs 0x0a0e0000 0x10000
+    master through via smmu_pcie
+    needs always
+    domain storage
+    lines 445 446 447 448
+    source D sky1.dtsi
+  }
+  instance pcie_x1_1_cfg {
+    regs 0x23000000 0x3000000
+    needs always
+    domain storage
+    lines none
+    source D sky1.dtsi
+  }
+  instance pcie_x1_1_msg {
+    regs 0x38000000 0x100000
+    needs always
+    domain storage
+    lines none
+    source D sky1.dtsi
+  }
+  instance pcie_rcsu_x8 {
+    regs 0x0a000000 0x1000
+    group
+    needs pd_pcie0
+    domain storage
+    lines none
+    source D sky1.dtsi
+  }
+  instance pcie_rcsu {
+    regs 0x0a060000 0x1000
+    group
+    needs always
+    domain storage
+    lines none
+    source D sky1.dtsi
+  }
 
   reexport Nvme
 

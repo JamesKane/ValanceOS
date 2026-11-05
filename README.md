@@ -35,4 +35,4 @@ Supporting material: [`docs/evidence/`](docs/evidence/) has measurements and the
 | `../qOS` | **Merged 2026-11-05,** and frozen. Valance owns the kernel design now. See [02](docs/02-kernel-contract.md) |
 | `../desktop` | Ported, with every change listed in [11](docs/11-display-system.md), "Port notes" |
 | Sibling projects (NeoVectra, VectraOS-swift, todhchai, AbyssBSD-Rust, AbyssBSD-api-learnings) | Read as prior art, and credited where used. No code taken yet |
-| `../chinese-wall` | Clean-room hardware specs, for drivers. GPL sources aren't consulted ([10](docs/10-dependency-policy.md), X.13) |
+| `../chinese-wall` | Clean-room hardware specs, for what's only known from GPL drivers. GPL sources aren't consulted, and BSD and MIT sources are used directly ([10](docs/10-dependency-policy.md), X.13) |

@@ -43,7 +43,7 @@ Things nobody has designed yet, in rough order of how soon they bite.
 | Gap | First needed | Where |
 |---|---|---|
 | Whether Sky1's two quiet proofs hold on silicon. Both rest on inference (`kernel/06`, Classes), and an unconfined Master's memory rests on them | Before the GPU or VPU driver reuses memory | `kernel/06` |
-| Clean specs for Sky1's UARTs, I3C, PCIe controllers and MSI controller: 12 blocks `unclaimed` in `sky1.mach` until a dirty-room session writes them | M1 | `kernel/06` |
+| Whether Sky1's peripheral DMA is behind an SMMU: the devicetree has no SMMU nodes, so it needs the board's IORT | M7 | `kernel/06` |
 | `session-check`'s `full` shape doesn't finish, so two objects with deep queues together are unexplored | M1 | `experiments/session` |
 | `check-ipc` doesn't model calls as a wait source. The edge rule rests on tests, not exhaustion | M1 | `kernel/04` |
 | `Loop` has no completion rings or executor yet (C.11). Completions are a Signal and the program's own ring | M2 | C.12 |
@@ -71,5 +71,5 @@ Ruled by the owner on 2026-11-05.
 | V-5 | Dependency budget | **12 crates, depth 3.** Still to be restated in lines once measured |
 | V-20 | Mesa in every GPU application's domain | **Accepted,** as a named `vlibc` profile with its own symbol list (P.2a) |
 | V-3 | Project licence | **BSD-2-Clause.** Code lifted from BSD-3-Clause siblings keeps its notices (X.14) |
-| V-21 | Clean-room gap in `machine/` | **Route through `chinese-wall`.** Sky1's half is done: `sky1-soc/01` 1.3.3 already holds the numbers, they agree with `machine/`, and `sky1.mach` now cites it. Open action: a dirty-room session records K3's in `spacemit-k3/14`. It can't be done from a session writing OS code |
+| V-21 | Clean-room gap in `machine/` | **Closed.** Sky1's power-domain numbers are in `sky1-soc/01` 1.3.3, and K3's names and MPXY channel are in its `GPL-2.0 OR MIT` devicetree, under MIT. Neither GPL-only header is needed. X.13 allows BSD and MIT sources directly, so no separate session was ever required |
 | V-22 | How a note reaches a domain without holding the sender | **A one-way `Link` per domain, funded by the parent,** which gives the child's page away and keeps a read-only view. Posting never blocks: the same note coalesces, and a full ring of different ones is `Busy` |
