@@ -1,0 +1,30 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  coverage complete
+  supply always power root
+  protocol P Step Ack ()
+  protocol Q Step Ack ()
+  wire Step arg: u32
+  wire Ack status: u32
+  # expect: calls go round through
+  domain a as G top {
+    budget 0
+    image pending
+    own own CanSpawn
+    p endpoint P
+    q server Q
+  }
+  domain b as H under a {
+    budget 0
+    image pending
+    p server P
+    q endpoint Q # @bad
+  }
+  domain c as I under a {
+    budget 0
+    image pending
+    q endpoint Q # @ok
+  }
+}

@@ -123,6 +123,7 @@ const SYS_SLEEP: u64 = 21;
 const SYS_RAISER: u64 = 22;
 const SYS_BADGE: u64 = 23;
 const SYS_MINTER: u64 = 24;
+const SYS_TRAP: u64 = 25;
 
 // ---- Capabilities ---------------------------------------------------------
 
@@ -1145,6 +1146,12 @@ impl<P: Protocol> Server<P> {
     pub fn senders(&self) -> Senders<'_, P> { Senders(self) }
 }
 
+/// The right to call firmware, for the one function the manifest named. It takes
+/// no number, so it can't be aimed at another. A server holds this, and clients
+/// call the server: they can't tell a Call that lands on firmware (rule 4).
+pub struct Trap { cap: Cap }
+impl Trap { pub fn call(&self) -> u64 { hw::syscall(SYS_TRAP, self.cap.slot as u64, 0) } }
+
 /// The right to kill one child. It can't be copied or sent: only a domain's
 /// parent can end it. Dropping it gives the right up, and the child runs on.
 pub struct Child { cap: Cap }
@@ -1222,6 +1229,12 @@ pub mod genesis {
     /// # Safety
     /// As `port`.
     pub unsafe fn endpoint<P>(slot: u32) -> Endpoint<P> { Endpoint { cap: Cap { slot }, _p: PhantomData } }
+    /// # Safety
+    /// As `port`.
+    pub unsafe fn server<P>(slot: u32) -> Server<P> { Server { cap: Cap { slot }, _p: PhantomData } }
+    /// # Safety
+    /// As `port`.
+    pub unsafe fn trap(slot: u32) -> Trap { Trap { cap: Cap { slot } } }
     /// # Safety
     /// As `buffer`.
     pub unsafe fn ring<T>(va: usize, cap: u32) -> Ring<T> {

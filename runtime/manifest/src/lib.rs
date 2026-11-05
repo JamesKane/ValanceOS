@@ -61,8 +61,12 @@ pub enum What {
     Memory { words: u64 },
     Buffer { words: u64, va: u64 },
     Ring { entries: u64, va: u64 },
-    /// By protocol number.
-    Endpoint(u64),
+    /// A client capability to this endpoint.
+    Client(u16),
+    /// The one server end of this endpoint.
+    Server(u16),
+    /// Firmware, for this function alone.
+    Trap { function: u32 },
     /// Something found at run time, of this class.
     Window { va: u64 },
     Received(u16),
@@ -75,12 +79,17 @@ pub enum What {
 #[derive(Clone, Copy, Debug)]
 pub struct Grant { pub domain: u16, pub slot: u32, pub what: What }
 
+/// A kernel Endpoint. Who holds its ends is in the grants.
+#[derive(Clone, Copy, Debug)]
+pub struct Endpoint { pub name: &'static str, pub protocol: u64 }
+
 #[derive(Clone, Copy, Debug)]
 pub struct Manifest {
     pub chip: &'static str,
     pub domains: &'static [Domain],
     pub supplies: &'static [Supply],
     pub instances: &'static [Instance],
+    pub endpoints: &'static [Endpoint],
     pub grants: &'static [Grant],
 }
 
@@ -109,9 +118,25 @@ pub enum Bad {
     ConfinedWrong(usize),
     SupplyCycle(usize),
     SupplyNoRoot(usize),
+    /// An endpoint nobody answers: a call to it would wait for ever.
+    NoServer(usize),
+    TwoServers(usize),
+    /// An endpoint nobody calls.
+    NoClient(usize),
+    /// A domain holding both ends of one endpoint. A call blocks, so it would wait
+    /// for itself.
+    CallsItself(usize),
+    /// Calls that go round, through this domain. Each is waiting for the next, so
+    /// nothing can answer. It also keeps a service from calling a client (CDS 6.25).
+    CallCycle(usize),
+    /// Function 0, or one function held twice.
+    Trap(usize),
+    TooManyDomains,
 }
 
 pub const MAX_DEPTH: usize = 8;
+/// So that who can reach whom is a word per domain, with no heap.
+pub const MAX_DOMAINS: usize = 64;
 const PAGE: u64 = 4096;
 
 impl Manifest {
@@ -119,7 +144,42 @@ impl Manifest {
         self.check_domains()?;
         self.check_supplies()?;
         self.check_instances()?;
-        self.check_grants()
+        self.check_grants()?;
+        self.check_calls()
+    }
+
+    fn check_calls(&self) -> Result<(), Bad> {
+        if self.domains.len() > MAX_DOMAINS { return Err(Bad::TooManyDomains) }
+        let g = self.grants;
+        let mut reach = [0u64; MAX_DOMAINS];
+        for (i, _) in self.endpoints.iter().enumerate() {
+            let e = i as u16;
+            let mut servers = g.iter().filter(|x| x.what == What::Server(e));
+            let Some(server) = servers.next() else { return Err(Bad::NoServer(i)) };
+            if servers.next().is_some() { return Err(Bad::TwoServers(i)) }
+            let mut clients = 0;
+            for c in g.iter().filter(|x| x.what == What::Client(e)) {
+                if c.domain == server.domain { return Err(Bad::CallsItself(i)) }
+                reach[c.domain as usize] |= 1 << server.domain;
+                clients += 1;
+            }
+            if clients == 0 { return Err(Bad::NoClient(i)) }
+        }
+        // Who each can end up waiting on: closed under "and whoever they call".
+        for k in 0..self.domains.len() {
+            let via = reach[k];
+            for r in reach.iter_mut().take(self.domains.len()) {
+                if *r & (1 << k) != 0 { *r |= via }
+            }
+        }
+        for (d, r) in reach.iter().enumerate().take(self.domains.len()) {
+            if r & (1 << d) != 0 { return Err(Bad::CallCycle(d)) }
+        }
+        for (i, x) in g.iter().enumerate() {
+            let What::Trap { function } = x.what else { continue };
+            if function == 0 || g[..i].iter().any(|y| y.what == x.what) { return Err(Bad::Trap(i)) }
+        }
+        Ok(())
     }
 
     fn check_domains(&self) -> Result<(), Bad> {
@@ -200,6 +260,7 @@ impl Manifest {
             match x.what {
                 What::Port(p) | What::Received(p) if p as usize >= self.instances.len() => return Err(Bad::Dangling("grant instance", i)),
                 What::Port(p) if self.instances[p as usize].domain != Some(x.domain) => return Err(Bad::PortInWrongDomain(i)),
+                What::Client(e) | What::Server(e) if e as usize >= self.endpoints.len() => return Err(Bad::Dangling("grant endpoint", i)),
                 What::Child(c) if c as usize >= self.domains.len() => return Err(Bad::Dangling("grant child", i)),
                 What::Child(c) if self.domains[c as usize].parent != Some(x.domain) => return Err(Bad::ChildMisplaced(i)),
                 _ => {}

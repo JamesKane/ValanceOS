@@ -45,11 +45,13 @@ machine sky1 {
   supply dma_clk clock by power under fch through mbox_pm note SCMI clock 239
   supply dma_rst reset by power under fch through rst_fch note FCH reset 11
 
-  # How the supply server reaches what it serves.
+  # How the supply server reaches what it serves. These are servers of their own,
+  # because a call blocks: the supply server can't answer itself. It also puts the
+  # AML interpreter, a lot of foreign bytecode, in a domain of its own.
   instance scmi_smc {
     regs 0x84380000 0x80
     needs always
-    domain power
+    domain scmi
     source S sky1-soc/01 1.3
     lines none
   }
@@ -57,28 +59,28 @@ machine sky1 {
   instance mbox_pm {
     regs 0x06590080 0xff80
     needs always
-    domain power
+    domain scmi
     source S sky1-soc/01 1.1
     lines 363
   }
   instance shmem_pm {
     regs 0x06590000 0x80
     needs always
-    domain power
+    domain scmi
     source S sky1-soc/01 1.2
     lines none
   }
   instance mbox_pm_rx {
     regs 0x065a0080 0xff80
     needs always
-    domain power
+    domain scmi
     source S sky1-soc/01 1.1
     lines 359
   }
   instance shmem_pm_rx {
     regs 0x065a0000 0x80
     needs always
-    domain power
+    domain scmi
     source S sky1-soc/01 1.2
     lines none
   }
@@ -98,7 +100,7 @@ machine sky1 {
   }
   instance acpi_engine {
     needs always
-    domain power
+    domain aml
   }
   instance rcsu_gpu {
     regs 0x15000000 0x10000
@@ -364,10 +366,31 @@ machine sky1 {
   domain power as PowerGrants under root {
     budget 0
     image srv_power
+    own own CanSpawn
     gpu seq Gpu Off
     smc endpoint ScmiSmc
     mbox endpoint ScmiMbox
     acpi endpoint Acpi
+  }
+  # SCMI's two transports. The firmware's function is S sky1-soc/01 1.3.
+  domain scmi as ScmiGrants under power {
+    budget 0
+    image pending
+    smc server ScmiSmc
+    mbox server ScmiMbox
+    firmware trap 0xc2000001
+  }
+  # Under the supply server, as G says, and in its trusted path: `_ON` is AML here.
+  domain aml as AmlGrants under power {
+    budget 0
+    image pending
+    acpi server Acpi
+  }
+  # Takes a display's Stream. Under Session Authority once that exists (G.2).
+  domain scene as SceneGrants under root {
+    budget 0
+    image pending
+    handover server Handover
   }
   domain video as VideoGrants under root {
     budget 0

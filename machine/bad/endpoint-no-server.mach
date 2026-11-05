@@ -1,0 +1,23 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  coverage complete
+  supply always power root
+  protocol P Step Ack ()
+  protocol Q Step Ack ()
+  wire Step arg: u32
+  wire Ack status: u32
+  # expect: endpoint P has no server
+  domain a as G top {
+    budget 0
+    image pending
+    own own CanSpawn
+    p endpoint P
+  }
+  domain b as H under a {
+    budget 0
+    image pending
+    p server P # @ok
+  }
+}

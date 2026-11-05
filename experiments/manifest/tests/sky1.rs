@@ -32,7 +32,7 @@ fn sky1_is_valid_and_says_what_was_described() {
 fn the_slots_in_the_code_are_the_slots_in_the_manifest() {
     let code = std::fs::read_to_string(concat!(env!("OUT_DIR"), "/sky1.rs")).unwrap();
     let mut seen = 0;
-    for (name, grants_struct) in [("root", "RootGrants"), ("display", "Grants"), ("power", "PowerGrants"), ("video", "VideoGrants")] {
+    for (name, grants_struct) in [("root", "RootGrants"), ("display", "Grants"), ("power", "PowerGrants"), ("video", "VideoGrants"), ("scmi", "ScmiGrants"), ("aml", "AmlGrants"), ("scene", "SceneGrants")] {
         let at = code.find(&format!("impl {grants_struct} {{")).unwrap();
         let body = &code[at..at + code[at..].find("\n}\n").unwrap()];
         let d = dom(name) as u16;
@@ -44,7 +44,7 @@ fn the_slots_in_the_code_are_the_slots_in_the_manifest() {
             let Ok(slot) = n.parse::<u32>() else { continue };
             let g = M.grants.iter().find(|g| g.domain == d && g.slot == slot).unwrap_or_else(|| panic!("{name} slot {slot}: {l}"));
             let same = matches!((kind, g.what), ("own", What::Own { .. }) | ("port", What::Port(_)) | ("memory", What::Memory { .. })
-                | ("buffer", What::Buffer { .. }) | ("endpoint", What::Endpoint(_)) | ("window", What::Window { .. })
+                | ("buffer", What::Buffer { .. }) | ("endpoint", What::Client(_)) | ("server", What::Server(_)) | ("trap", What::Trap { .. }) | ("window", What::Window { .. })
                 | ("received", What::Received(_)) | ("child", What::Child(_)));
             assert!(same, "{name} slot {slot}: code says {kind}, manifest says {:?}", g.what);
             seen += 1;
@@ -102,10 +102,50 @@ fn every_rule_can_fail() {
     assert!(matches!(grants(|x| x[own].what = What::Memory { words: 1 }).validate(), Err(Bad::BudgetUnusable(0))));
 }
 
+fn ep(n: &str) -> u16 { M.endpoints.iter().position(|e| e.name == n).unwrap() as u16 }
+fn holder(w: What) -> usize { M.grants.iter().position(|g| g.what == w).unwrap() }
+
+#[test]
+fn every_endpoint_is_answered_and_nobody_waits_on_themselves() {
+    assert_eq!(M.endpoints.iter().map(|e| e.name).collect::<Vec<_>>(), ["Acpi", "Handover", "ScmiMbox", "ScmiSmc"]);
+    let served_by = |n: &str| M.domains[M.grants[holder(What::Server(ep(n)))].domain as usize].name;
+    assert_eq!((served_by("ScmiSmc"), served_by("ScmiMbox"), served_by("Acpi"), served_by("Handover")), ("scmi", "scmi", "aml", "scene"));
+    assert_eq!(M.grants[holder(What::Trap { function: 0xc200_0001 })].domain as usize, dom("scmi"), "SCMI over SMC, and nobody else");
+
+    let check = |m: Manifest, want: Bad| assert_eq!(m.validate(), Err(want));
+    let (s, c) = (ep("Handover"), holder(What::Client(ep("Handover"))));
+    let srv = holder(What::Server(s));
+    check(grants(|x| x[srv].what = What::Memory { words: 1 }), Bad::NoServer(s as usize));
+    check(grants(|x| x[c].what = What::Memory { words: 1 }), Bad::NoClient(s as usize));
+    check(grants(|x| x[c].what = What::Server(s)), Bad::TwoServers(s as usize));
+    check(grants(|x| x[c].domain = x[srv].domain), Bad::CallsItself(s as usize));
+    check(grants(|x| x[c].what = What::Client(99)), Bad::Dangling("grant endpoint", c));
+
+    // A grant moved to another domain needs a slot that's free there.
+    let moved = |x: &mut [Grant], at: usize, to: &str, slot: u32| { x[at].domain = dom(to) as u16; x[at].slot = slot };
+    // display calls scene. Have scene call back, and each waits for the other.
+    let (client, server) = (holder(What::Client(ep("Acpi"))), holder(What::Server(ep("Acpi"))));
+    assert_eq!(grants(|x| { moved(x, client, "scene", 100); moved(x, server, "display", 101) }).validate(), Err(Bad::CallCycle(dom("display"))));
+    // The long way round: power calls scmi, scmi calls scene, and scene calls power.
+    let handover = holder(What::Client(ep("Handover")));
+    let round = grants(|x| { moved(x, handover, "scmi", 102); moved(x, client, "scene", 100); moved(x, server, "power", 103) });
+    assert_eq!(round.validate(), Err(Bad::CallCycle(dom("power"))));
+
+    let t = holder(What::Trap { function: 0xc200_0001 });
+    check(grants(|x| x[t].what = What::Trap { function: 0 }), Bad::Trap(t));
+    let spare = M.grants.iter().position(|g| matches!(g.what, What::Memory { .. })).unwrap();
+    assert!(matches!(grants(|x| x[spare].what = What::Trap { function: 0xc200_0001 }).validate(), Err(Bad::Trap(_))), "held twice");
+    let many: Vec<Domain> = (0..=MAX_DOMAINS as u16).map(|i| Domain { name: "d", parent: if i == 0 { None } else { Some(0) }, budget: 0, image: None }).collect();
+    let kids: Vec<Grant> = std::iter::once(Grant { domain: 0, slot: 1, what: What::Own { spawn: true } })
+        .chain((1..=MAX_DOMAINS as u16).map(|i| Grant { domain: 0, slot: 1 + i as u32, what: What::Child(i) })).collect();
+    let big = Manifest { chip: "t", domains: Box::leak(many.into_boxed_slice()), supplies: &[], instances: &[], endpoints: &[], grants: Box::leak(kids.into_boxed_slice()) };
+    assert_eq!(big.validate(), Err(Bad::TooManyDomains));
+}
+
 #[test]
 fn too_deep_is_refused() {
     let chain: Vec<Domain> = (0..=(MAX_DEPTH + 1) as u16).map(|i| Domain { name: "d", parent: i.checked_sub(1), budget: 0, image: None }).collect();
-    let m = Manifest { chip: "t", domains: Box::leak(chain.into_boxed_slice()), supplies: &[], instances: &[], grants: &[] };
+    let m = Manifest { chip: "t", domains: Box::leak(chain.into_boxed_slice()), supplies: &[], instances: &[], endpoints: &[], grants: &[] };
     assert_eq!(m.validate(), Err(Bad::TooDeep(MAX_DEPTH + 1)));
 }
 

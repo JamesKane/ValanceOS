@@ -1,0 +1,24 @@
+machine t {
+  isa aarch64
+  ids 900
+  limit parents 2
+  coverage complete
+  supply always power root
+  protocol P Step Ack ()
+  protocol Q Step Ack ()
+  wire Step arg: u32
+  wire Ack status: u32
+  # expect: trap 0xc2000001 is held twice
+  domain a as G top {
+    budget 0
+    image pending
+    own own CanSpawn
+    t trap 0xc2000001
+  }
+  domain b as H under a {
+    budget 0
+    image pending
+    t trap 0xc2000001 # @bad
+    t trap 0xc2000002 # @ok
+  }
+}

@@ -290,6 +290,44 @@ fn parent_of(d: &Node) -> Option<&str> {
     (d.head.get(4).map(String::as_str) == Some("under")).then(|| d.head[5].as_str())
 }
 
+/// Every endpoint answered by one domain, and no calls that wait on themselves.
+fn check_calls(c: &Chip, e: &mut Vec<String>) {
+    let holders = |kind: &str, p: &str| -> Vec<String> {
+        c.domains.iter().filter(|d| d.kids.iter().any(|g| g.head.get(1).map(String::as_str) == Some(kind) && g.head.get(2).map(String::as_str) == Some(p)))
+            .map(|d| d.head[1].clone()).collect()
+    };
+    let mut calls: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for p in endpoint_names(c) {
+        let (servers, clients) = (holders("server", &p), holders("endpoint", &p));
+        match servers.as_slice() {
+            [] => e.push(format!("endpoint {p} has no server")),
+            [s] => {
+                if clients.is_empty() { e.push(format!("endpoint {p} has no client")) }
+                for k in &clients {
+                    if k == s { e.push(format!("{k} would call itself through {p}")) }
+                    calls.entry(k.clone()).or_default().insert(s.clone());
+                }
+            }
+            many => e.push(format!("endpoint {p} has two servers: {}", many.join(" and "))),
+        }
+    }
+    // A call blocks, so calls that go round wait for each other for ever.
+    for start in calls.keys() {
+        let (mut seen, mut todo): (BTreeSet<&String>, Vec<&String>) = (BTreeSet::new(), calls[start].iter().collect());
+        while let Some(d) = todo.pop() {
+            if d == start && !calls[start].contains(start) { e.push(format!("calls go round through {start}")); break }
+            if seen.insert(d) { if let Some(n) = calls.get(d) { todo.extend(n.iter()) } }
+        }
+    }
+    // One holder for each function, because a Trap is authority over firmware.
+    let mut functions = BTreeSet::new();
+    for d in &c.domains {
+        for g in d.kids.iter().filter(|g| g.head.get(1).map(String::as_str) == Some("trap")) {
+            if !functions.insert(g.head[2].clone()) { e.push(format!("trap {} is held twice", g.head[2])) }
+        }
+    }
+}
+
 fn check(c: &Chip, classes: &[Class]) -> Vec<String> {
     let mut e = vec![];
     let class = |n: &str| classes.iter().chain(c.classes.iter()).find(|k| k.name == n);
@@ -342,6 +380,7 @@ fn check(c: &Chip, classes: &[Class]) -> Vec<String> {
             let spends = budget.is_some_and(|b| num(&b.head[1]).unwrap() > 0);
             if spends && !d.kids.iter().any(|k| k.head.get(1).map(String::as_str) == Some("own")) { e.push(format!("domain {} has a budget and no Own", d.head[1])) }
         }
+        check_calls(c, &mut e);
     }
 
     // A line has one owner, and a stream one Master on its translator.
@@ -770,7 +809,7 @@ fn domain_order(c: &Chip) -> Vec<&Node> {
 /// One field of a `Grants`, and what the kernel puts in its slot. `what` is
 /// `None` for what isn't a capability: a typestate value, or a constant.
 struct G { field: String, ty: String, val: String, slot: u32, what: Option<GrantIs> }
-enum GrantIs { Own(bool), Port(String), Memory(u64), Buffer(u64, u64), Ring(u64, u64), Endpoint(String), Window(u64), Received(String), Child(String) }
+enum GrantIs { Own(bool), Port(String), Memory(u64), Buffer(u64, u64), Ring(u64, u64), Client(String), Server(String), Trap(u64), Window(u64), Received(String), Child(String) }
 
 /// The one place slots are handed out. `Grants::take` and the manifest are both
 /// written from this, so a driver's `port(2)` is what the kernel put in slot 2.
@@ -799,7 +838,9 @@ fn all_grants(c: &Chip) -> Vec<Vec<G>> {
                     va += 0x1000_0000;
                     v
                 }
-                "endpoint" => (format!("Endpoint<{}>", g.head[2]), format!("endpoint({slot})"), Some(GrantIs::Endpoint(g.head[2].clone()))),
+                "endpoint" => (format!("Endpoint<{}>", g.head[2]), format!("endpoint({slot})"), Some(GrantIs::Client(g.head[2].clone()))),
+                "server" => (format!("Server<{}>", g.head[2]), format!("server({slot})"), Some(GrantIs::Server(g.head[2].clone()))),
+                "trap" => ("Trap".to_string(), format!("trap({slot})"), Some(GrantIs::Trap(num(&g.head[2]).unwrap()))),
                 "window" => {
                     let v = (format!("Window<{}>", g.head[2]), format!("window({slot}, {va:#x})"), Some(GrantIs::Window(va)));
                     va += 0x1000_0000;
@@ -820,6 +861,15 @@ fn all_grants(c: &Chip) -> Vec<Vec<G>> {
         all.push(out);
     }
     all
+}
+
+/// One kernel Endpoint for each protocol that's granted, in a fixed order.
+fn endpoint_names(c: &Chip) -> Vec<String> {
+    let mut n: BTreeSet<String> = BTreeSet::new();
+    for gs in all_grants(c) {
+        for g in gs { if let Some(GrantIs::Client(p) | GrantIs::Server(p)) = g.what { n.insert(p); } }
+    }
+    n.into_iter().collect()
 }
 
 /// What the kernel builds. Only for a chip that's stated in full: a manifest with
@@ -852,6 +902,10 @@ fn emit_manifest(c: &Chip) -> String {
             list(i.lines.iter().flatten().map(u64::to_string).collect()), list(i.streams.iter().map(u64::to_string).collect()),
             opt(i.via.as_deref().map(|v| inst(v))), i.translator, c.confined(i));
     }
+    let names = endpoint_names(c);
+    let ep = |p: &str| names.iter().position(|n| n == p).unwrap_or_else(|| panic!("no endpoint {p}"));
+    let _ = writeln!(o, "    ],\n    endpoints: &[");
+    for n in &names { let _ = writeln!(o, "        Endpoint {{ name: \"{n}\", protocol: {:#x} }},", fnv(n)); }
     let _ = writeln!(o, "    ],\n    grants: &[");
     let by_ty = |t: &str| c.instances.iter().position(|i| i.ty.as_deref() == Some(t)).unwrap_or_else(|| panic!("no type {t}"));
     for (d, gs) in c.domains.iter().zip(all_grants(c)) {
@@ -863,7 +917,9 @@ fn emit_manifest(c: &Chip) -> String {
                 GrantIs::Memory(n) => format!("What::Memory {{ words: {n} }}"),
                 GrantIs::Buffer(n, v) => format!("What::Buffer {{ words: {n}, va: {v:#x} }}"),
                 GrantIs::Ring(n, v) => format!("What::Ring {{ entries: {n}, va: {v:#x} }}"),
-                GrantIs::Endpoint(p) => format!("What::Endpoint({:#x})", fnv(p)),
+                GrantIs::Client(p) => format!("What::Client({})", ep(p)),
+                GrantIs::Server(p) => format!("What::Server({})", ep(p)),
+                GrantIs::Trap(f) => format!("What::Trap {{ function: {f:#x} }}"),
                 GrantIs::Window(v) => format!("What::Window {{ va: {v:#x} }}"),
                 GrantIs::Received(t) => format!("What::Received({})", by_ty(t)),
                 GrantIs::Child(k) => format!("What::Child({})", dom(k)),

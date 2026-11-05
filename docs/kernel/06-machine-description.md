@@ -15,7 +15,7 @@ riscv64, and everything that passed before still passes.
 | Sim, and hostile-number tests | pass |
 | Trust facts against the hand-written crates | identical, plus Sky1's three other DPUs |
 | Hot path with `ret` | aarch64 8 (C 9), riscv64 8 (C 8) |
-| Bad descriptions | 37 of 37 rejected for the right reason, each with a passing control |
+| Bad descriptions | 43 of 43 rejected for the right reason, each with a passing control |
 | Verbatim Rust | 12 lines, all on the Q8B |
 
 The trust row matters most. A dropped `Confined` might fail no test, so every
@@ -69,6 +69,7 @@ Four things are deliberate:
 | Timers | timers | one that stops in an idle state with none always on |
 | Coverage | **every block**, on a chip that says `coverage complete` | a block nobody claims, an `unclaimed` block that's claimed or doesn't exist or gives no reason, a window with no `source` |
 | Stated in full | a chip that says `coverage complete` | an instance in a domain with no block, a window silent about its lines, a domain with no budget or image, a budget with no `Own` |
+| Calls | a chip that says `coverage complete` | an endpoint with no server, two, or no client, a domain calling itself, calls that go round, a firmware function held twice |
 | Lines and streams | every instance that states them | a line with two owners, a stream used twice on a translator, or streams on what isn't behind one |
 
 **Overlap and coverage are the only checks that cover a whole chip.** The rest run
@@ -149,7 +150,7 @@ What the kernel builds at boot, for a chip that's stated in full: domains, suppl
 instances and grants, in `runtime/manifest`. It's plain `static` data linked into the
 kernel, so nothing parses it. A manifest with holes in it would be believed, so
 `machc` writes one only for a `coverage complete` chip, which today means Sky1:
-11 domains, 45 supplies, 46 instances and 26 grants.
+14 domains, 45 supplies, 46 instances, 4 endpoints and 35 grants.
 
 **Slots have one source.** `Grants::take` hard-codes slot numbers, so `port(2)` is only
 true if the kernel put that port in slot 2. `machc` works out each domain's grants
@@ -159,7 +160,7 @@ out of the generated Rust and compares them.
 **`Manifest::validate` doesn't trust `machc`.** It's a second statement of the rules on
 the finished tables, with no heap, for the kernel to run at boot. Its tests break each
 rule in the real Sky1 tables, and `docs/evidence/manifest/mutants.py` breaks the
-description and the generator 13 ways.
+description and the generator 13 ways, and `calls.py` the endpoint rules 12 more.
 
 Interrupt lines are GIC SPI numbers, and SPI and GSIV differ by 32 and sit side by
 side in the spec tables. `check.py` holds each of the 34 lines to the number in its
@@ -168,16 +169,31 @@ own instance's row. Stream IDs have no such check: the tests pin a sample.
 Not done yet:
 
 - **Budgets are provisional.** Nothing says what a domain needs.
-- **8 of 11 images are `pending`.** The manifest names an image and contains none:
+- **11 of 14 images are `pending`.** The manifest names an image and contains none:
   a bundle supplies it (07), and a test holds the two to each other.
-- **Endpoints have no server.** The 4 `Endpoint` grants name a protocol, but a
-  description doesn't say who serves one, so the kernel couldn't connect them.
+- **One Endpoint a protocol.** Two pairs on one protocol can't be described yet.
+- **`Trap` has never run.** The type and the grant exist, and no kernel answers it.
 - **Untyped instances have no address.** Windows of instances with no class aren't
   placed, because nothing maps them yet.
 - **Entropy (Q-22).** A seed can't be in generated source, because it would be
   the same on every board. It comes from the loader (07).
 - **Nothing consumes this.** No kernel builds from it yet, and `validate` has only
   run on the host.
+
+### Who answers a call
+
+A domain holds `p endpoint P` to call, and `p server P` to answer. A call blocks, so
+what can go wrong is waiting for ever, and that's what's checked: an endpoint nobody
+answers, a domain calling itself, and calls that go round. The last also keeps a
+service from calling a client (CDS 6.25), by structure and not by care.
+
+Firmware is never called through a bare Endpoint: a Trap sits behind a server, for one
+function, with no number to aim it elsewhere (04, rule 4). So describing the servers
+changed the domains. `power` held `scmi_smc` and `mbox_pm` and called them, which
+would have been the supply server waiting on itself. They're now `scmi`, under it,
+which holds the Trap for `0xC2000001`. `acpi_engine` is `aml`, also under it, which puts
+the AML interpreter's foreign bytecode in a domain of its own (G, 04). Provisionally,
+`scene` answers `Handover` under `root`, until Session Authority exists.
 
 ## What the reports say
 
@@ -227,4 +243,4 @@ checked against `advance` at this scale.
 ## Next
 
 `qk-core` from `experiments/lease`, under QEMU, building from this manifest and a
-bundle (07), entered through the handoff (08). It will need Endpoint servers in the description. Q8B and K3 can follow Sky1 to `coverage complete`.
+bundle (07), entered through the handoff (08). Q8B and K3 can follow Sky1 to `coverage complete`.

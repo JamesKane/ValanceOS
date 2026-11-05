@@ -1,0 +1,13 @@
+the Acpi server removed            caught     thread 'main' (697995) panicked at experiments/manifest/build.rs:11:5:
+the supply server serves itself    caught     thread 'main' (698069) panicked at experiments/manifest/build.rs:11:5:
+the wrong firmware function        caught     thread 'every_endpoint_is_answered_and_nobody_waits_on_themselves' (69
+validate: no server allowed        caught     thread 'every_endpoint_is_answered_and_nobody_waits_on_themselves' (69
+validate: two servers allowed      caught     thread 'every_endpoint_is_answered_and_nobody_waits_on_themselves' (69
+validate: self-calls allowed       caught     thread 'every_endpoint_is_answered_and_nobody_waits_on_themselves' (69
+validate: no client allowed        caught     thread 'every_endpoint_is_answered_and_nobody_waits_on_themselves' (69
+validate: cycles allowed           caught     thread 'every_endpoint_is_answered_and_nobody_waits_on_themselves' (69
+validate: direct calls only        caught     thread 'every_endpoint_is_answered_and_nobody_waits_on_themselves' (69
+validate: trap function 0          caught     thread 'every_endpoint_is_answered_and_nobody_waits_on_themselves' (69
+validate: a trap held twice        caught     thread 'every_endpoint_is_answered_and_nobody_waits_on_themselves' (70
+server slot written as client      caught     thread 'every_endpoint_is_answered_and_nobody_waits_on_themselves' (70
+uncaught: 0
