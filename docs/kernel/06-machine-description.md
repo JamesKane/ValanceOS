@@ -227,4 +227,4 @@ checked against `advance` at this scale.
 ## Next
 
 `qk-core` from `experiments/lease`, under QEMU, building from this manifest and a
-bundle (07). It will need the loader's handoff, and Endpoint servers in the description. Q8B and K3 can follow Sky1 to `coverage complete`.
+bundle (07), entered through the handoff (08). It will need Endpoint servers in the description. Q8B and K3 can follow Sky1 to `coverage complete`.

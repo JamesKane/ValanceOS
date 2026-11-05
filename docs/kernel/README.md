@@ -59,7 +59,8 @@ from checked descriptions of all three chips.
 5. [Two other boards](05-other-boards.md): whether it was only about Sky1
 6. [The machine description](06-machine-description.md): `machc`
 7. [The boot image](07-boot-image.md): how programs reach the kernel
-8. To rerun anything: [enforcement probe](../../experiments/enforce/README.md),
+8. [The loader's handoff](08-handoff.md): how the machine reaches it
+9. To rerun anything: [enforcement probe](../../experiments/enforce/README.md),
    [Lease check](../../experiments/lease/README.md), [API shape](../../experiments/shape/README.md),
    [`machc`](../../tools/machc/README.md)
 

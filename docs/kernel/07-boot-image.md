@@ -61,10 +61,8 @@ segment at its page with zeros, so no ELF header or neighbouring section comes a
 - **The digest isn't a signature.** It finds corruption and truncation, and proves
   nothing about who built the image. Verified boot (G.0, G.12, AC-28) needs a
   signature, a key, and a place to keep it. None is here.
-- **Nothing has been loaded.** No kernel reads this yet, so a segment has never
-  been mapped and an entry has never been jumped to.
-- **The loader's handoff isn't designed.** How the image, the memory map and the
-  ACPI tables reach the kernel from UEFI, or from QEMU.
+- **Only a test kernel has been loaded** (08). No segment has been mapped with its
+  flags, and no domain has been started from one.
 - **No TLS.** Rust's `thread_local!` needs Q-18 and a field here. Version 2.
 - **aarch64 only.** A bundle doesn't state its ISA: its chip implies it.
 - **One author.** The format, the tests and the mutants are the same hand's work,
@@ -75,5 +73,4 @@ segment at its page with zeros, so no ELF header or neighbouring section comes a
 Q-22 asked for a seed in the manifest. A manifest is generated source, the same on
 every board. The boot image is no better: it's verified and read-only (G.0), so a
 seed there is the same on every boot. **The seed has to come from the loader,
-fresh each boot,** from `EFI_RNG_PROTOCOL` or `RNDR`, through the handoff. It waits
-on that, not on this.
+fresh each boot,** from `EFI_RNG_PROTOCOL` or `RNDR`, through the handoff (08).

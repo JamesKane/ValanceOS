@@ -240,7 +240,14 @@ pub fn syscall(op: u64, a: u64, b: u64) -> u64 {
             let c = unsafe { &*(b as *const Carry) };
             let Role::Reply(id) = k.slots.remove(&slot).unwrap().role else { return 0 };
             match k.calls.get_mut(&id) {
-                Some(call) => { call.state = State::Answered(bytes(c), gifts(c)); 1 }
+                Some(call) => {
+                    // The gift moves now, into the slot the call set aside, as
+                    // `lease::ipc` has it: the server may die before the caller runs.
+                    let (from, given) = (call.from, gifts(c));
+                    call.state = State::Answered(bytes(c), given.clone());
+                    for g in &given { k.slots.get_mut(g).unwrap().owner = from }
+                    1
+                }
                 None => 0,
             }
         }

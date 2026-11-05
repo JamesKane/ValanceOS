@@ -514,7 +514,10 @@ fn a_peer_that_lies_in_its_page_ends_only_its_session() {
     sim_domain(1);
     let o = own();
     let (ep, srv) = o.endpoint::<OpenSession>().unwrap();
+    let ep = &ep;
     let (lied, told) = std::sync::mpsc::channel::<()>();
+    // The lie has to come after the first look, or that look finds it.
+    let (looked, seen) = std::sync::mpsc::channel::<()>();
     let srv = &srv;
     thread::scope(|t| {
         t.spawn(move || {
@@ -523,12 +526,13 @@ fn a_peer_that_lies_in_its_page_ends_only_its_session() {
             let o = own();
             let mut s = Service::accept(&o, srv.recv().unwrap(), LIMITS, 1, 1).ok().unwrap();
             assert!(s.session.next().unwrap().is_none());
+            looked.send(()).unwrap();
             told.recv().unwrap();
             assert_eq!(s.session.next().err(), Some(Error::Closed(Violation::Ring)));
             assert_eq!(s.session.closed(), Some(Violation::Ring));
             assert_eq!(s.session.send(0, 9, &[], &[]), Err(Error::Closed(Violation::Ring)), "it stays ended");
         });
-        t.spawn(|| {
+        t.spawn(move || {
             domain();
             sim_adopt(ep.slot());
             let o = own();
@@ -536,6 +540,7 @@ fn a_peer_that_lies_in_its_page_ends_only_its_session() {
             let wake = o.signal().unwrap();
             let gift = (page.attenuate().unwrap(), wake.raiser().unwrap());
             assert!(ep.call(Open { version: VERSION, cells: 4 }, gift).is_ok());
+            seen.recv().unwrap();
             unsafe { page.map_mine().unwrap().addr().write_volatile(1000) };
             lied.send(()).unwrap();
         });

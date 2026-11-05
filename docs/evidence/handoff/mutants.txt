@@ -1,0 +1,39 @@
+no length check                    caught       
+length_of unbounded                caught       
+no reserved check                  caught       
+no region limit                    caught       
+EL3 allowed                        caught       
+an all-zero seed allowed           caught       
+no entropy source needed           caught       
+unknown entropy allowed            caught       
+empty regions allowed              caught       
+no alignment check                 caught       
+end wraps                          caught       
+overlap allowed                    caught       
+unmerged allowed                   caught       
+kinds not counted                  caught       
+handoff anywhere                   caught       
+handoff runs off its region        caught       
+bundle anywhere                    caught       
+bundle runs off its region         caught       
+stack top anywhere                 caught       
+tables in free memory              caught       
+claim keeps nothing to the left    caught       
+claim keeps nothing to the right   caught       
+claim doesn't merge left           caught       
+write doesn't check                caught       
+MMU left on at EL1                 caught       EL1, firmware RNG and RNDR: WRONG | VALANCE-FAIL the MMU is on
+data cache left on at EL1          caught       EL1, firmware RNG and RNDR: WRONG | VALANCE-FAIL the data cache is on
+EL2 handled as EL1                 caught       EL2 without VHE: WRONG | VALANCE-FAIL the MMU is on
+interrupts left unmasked           caught       EL1, firmware RNG and RNDR: WRONG | VALANCE-FAIL interrupts aren't mas
+level reported wrong               caught       EL2 with VHE, as on Sky1: WRONG | VALANCE-FAIL the handoff has the wro
+the image isn't checked            caught       a damaged image is refused: WRONG
+bss not zeroed                     caught       EL1, firmware RNG and RNDR: WRONG | VALANCE-FAIL bss isn't zero
+segment bytes not copied           caught       EL1, firmware RNG and RNDR: WRONG
+a fixed seed                       caught       a second boot, a different seed: WRONG
+a weak seed called strong          caught       no entropy but a counter: WRONG
+firmware RNG ignored               caught       EL1, firmware RNG and RNDR: WRONG
+stack not claimed                  caught       EL1, firmware RNG and RNDR: WRONG
+runtime services called free       caught       firmware's runtime memory is kept: WRONG
+cache clean removed                survives, as it must here 
+wrong: 0

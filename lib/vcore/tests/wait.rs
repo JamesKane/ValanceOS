@@ -1,5 +1,5 @@
 //! `vcore::wait`: timers against a plain model, then the loop on the fake kernel.
-use qos::{*, hw::{sim_domain, sim_kill}};
+use qos::{*, hw::{sim_adopt as hw_adopt, sim_domain, sim_kill}};
 use std::{alloc::{GlobalAlloc, Layout, System}, cell::Cell, sync::{Mutex, atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering}}, thread, time::Duration};
 use vcore::wait::{self, *};
 use vcore::wait::Event as E;
@@ -454,4 +454,41 @@ fn a_crowd_of_callers_with_deaths_strands_nobody() {
     });
     assert_eq!(answered.load(Ordering::Relaxed) + failed.load(Ordering::Relaxed), CALLERS * CALLS as usize);
     assert!(answered.load(Ordering::Relaxed) >= CALLERS / 2 * CALLS as usize, "the living were all answered");
+}
+
+// ---- Gifts and death -----------------------------------------------------------
+
+struct Gifted;
+impl Protocol for Gifted { const ID: u64 = 0x78; type Req = N; type Rep = N; type Gives = (); type Gets = Raiser; }
+
+/// A reply's gift moves when the reply is made, into the slot the call set aside
+/// (`lease::ipc`). So a server dying straight after can't take it back. The race is
+/// narrow, which is why this goes round so many times.
+#[test]
+fn a_gift_in_a_reply_outlives_the_server_that_sent_it() {
+    let _g = KERNEL.lock().unwrap_or_else(|e| e.into_inner());
+    for _ in 0..3000 {
+        domain();
+        let o = own();
+        let (ep, srv) = o.endpoint::<Gifted>().unwrap();
+        let d = DOMAINS.fetch_add(1, Ordering::Relaxed);
+        thread::scope(|t| {
+            let (ep, srv) = (&ep, &srv);
+            t.spawn(move || {
+                sim_domain(d);
+                hw_adopt(srv.slot());
+                let o = own();
+                let gift = o.signal().unwrap().raiser().unwrap();
+                let c = srv.recv().unwrap();
+                assert!(c.reply.send(N { v: 1 }, gift).is_ok());
+                sim_kill(d);
+            });
+            t.spawn(move || {
+                domain();
+                let (r, gift) = ep.call(N { v: 0 }, ()).ok().unwrap();
+                assert_eq!(r.v, 1);
+                gift.raise();
+            });
+        });
+    }
 }

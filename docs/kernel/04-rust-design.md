@@ -582,6 +582,10 @@ can wake with too little and has to ask again.
 - **`check-link` models store buffering only,** which is the reordering that
   breaks this handshake. aarch64 and RISC-V allow more. It rests on the fences'
   semantics, and a real test needs a board, or a tool that models those.
+- **`sim_kernel.rs` differed from the model once, and a soak found it.** A reply's
+  gift stayed with the server until the caller ran, so a server dying in between
+  took it back. `lease::ipc` moves it at the reply. It showed in 1 run of 300, so
+  a few clean runs of a threaded test prove little here.
 - **`sim_kernel.rs` has no address spaces,** so read-only mappings aren't
   enforced there. The types stop a `forbid` crate, and the kernel has to stop
   everyone else.

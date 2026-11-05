@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["runtime/qos", "runtime/manifest", "runtime/bootimage", "lib/vcore", "experiments/session", "experiments/manifest", "tools/vimage"]
-exclude = ["experiments/lease"]
+members = ["runtime/qos", "runtime/manifest", "runtime/bootimage", "runtime/handoff", "lib/vcore", "experiments/session", "experiments/manifest", "tools/vimage"]
+exclude = ["experiments/lease", "boot"]
 
 [workspace.package]
 version = "0.0.0"
