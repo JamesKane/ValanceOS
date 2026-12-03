@@ -230,7 +230,10 @@ enum QkIpcErr qk_ipc_try_recv(QkIpc *ipc, uint16_t srv, uint32_t ep_slot,
 
     size_t idx = ipc->doms->cap_domains;
     for (size_t i = 0; i < ipc->doms->cap_domains; ++i) {
-        if (epo->ep.queue[i].active) { idx = i; break; }
+        if (epo->ep.queue[i].active) {
+            idx = i;
+            break;
+        }
     }
     if (idx == ipc->doms->cap_domains) return QK_IPC_NOTHING;
 
@@ -482,7 +485,10 @@ enum QkIpcErr qk_ipc_watch(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint32_t 
 
     size_t slot = QK_WS_MAX_MEMBERS;
     for (size_t m = 0; m < QK_WS_MAX_MEMBERS; ++m) {
-        if (wso->ws.members[m].kind == QK_WATCH_NONE) { slot = m; break; }
+        if (wso->ws.members[m].kind == QK_WATCH_NONE) {
+            slot = m;
+            break;
+        }
     }
     if (slot == QK_WS_MAX_MEMBERS) return QK_IPC_BUSY;
     wso->ws.members[slot] = (QkWsMember){ .kind = wk, .source = sc.target, .key = key, .queued = false };

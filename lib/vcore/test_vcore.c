@@ -8,14 +8,15 @@
 #include <string.h>
 
 static int g_fails = 0;
-#define CHECK(cond, ...) do { \
-    if (!(cond)) { \
-        fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
-        fprintf(stderr, __VA_ARGS__); \
-        fprintf(stderr, "\n"); \
-        ++g_fails; \
-    } \
-} while (0)
+#define CHECK(cond, ...) \
+    do { \
+        if (!(cond)) { \
+            fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
+            fprintf(stderr, __VA_ARGS__); \
+            fprintf(stderr, "\n"); \
+            ++g_fails; \
+        } \
+    } while (0)
 
 typedef struct {
     VcCell cells[64];
@@ -44,7 +45,10 @@ static enum VcViolation ring_push(void *ctx, VcCell c) {
 }
 static enum VcViolation ring_pop(void *ctx, bool *has, VcCell *out) {
     MemRing *rx = ((PairEnd *)ctx)->rx;
-    if (rx->len == 0) { *has = false; return VC_VIOL_NONE; }
+    if (rx->len == 0) {
+        *has = false;
+        return VC_VIOL_NONE;
+    }
     *out = rx->cells[rx->head];
     rx->head = (rx->head + 1) % rx->cap;
     --rx->len;
@@ -138,7 +142,8 @@ static void test_session(void) {
     CHECK(vc_session_flush(&srv).kind == VC_OK, "flush coalesced");
 
     CHECK(vc_session_next(&cli, &ev).kind == VC_OK && ev.kind == VC_EV_REQUEST && ev.opcode == 20, "recv state");
-    uint32_t got = 0; memcpy(&got, ev.body, 4);
+    uint32_t got = 0;
+    memcpy(&got, ev.body, 4);
     CHECK(got == 25, "state latest value");
     CHECK(vc_session_next(&cli, &ev).kind == VC_OK && ev.kind == VC_EV_REQUEST && ev.opcode == 21, "recv acc");
     memcpy(&got, ev.body, 4);

@@ -139,7 +139,10 @@ static bool run_checker(enum QkDomFlaw flaw, const char **out_err, size_t *out_s
                     // Check: did a dying ancestor allow creation?
                     uint16_t a = p;
                     for (size_t h = 0; h < NDOM; ++h) {
-                        if (base.domains[a].life != QK_LIFE_ALIVE) { viol = "created under dying ancestor"; break; }
+                        if (base.domains[a].life != QK_LIFE_ALIVE) {
+                            viol = "created under dying ancestor";
+                            break;
+                        }
                         if (a == QK_ROOT_DOMAIN) break;
                         a = base.domains[a].parent;
                     }
@@ -156,11 +159,17 @@ static bool run_checker(enum QkDomFlaw flaw, const char **out_err, size_t *out_s
             if (qk_domains_alloc(&nxt, d) == QK_DOM_OK) {
                 uint16_t a = d;
                 for (size_t h = 0; h < NDOM; ++h) {
-                    if (base.domains[a].life != QK_LIFE_ALIVE) { viol = "alloc under dying ancestor"; break; }
+                    if (base.domains[a].life != QK_LIFE_ALIVE) {
+                        viol = "alloc under dying ancestor";
+                        break;
+                    }
                     if (a == QK_ROOT_DOMAIN) break;
                     a = base.domains[a].parent;
                 }
-                if (!viol) { State ns = pack_state(&nxt); seen_insert(&sn, &ns); }
+                if (!viol) {
+                    State ns = pack_state(&nxt);
+                    seen_insert(&sn, &ns);
+                }
             }
             nxt = base;
             if (qk_domains_free(&nxt, d) == QK_DOM_OK) {
@@ -192,7 +201,10 @@ static bool run_checker(enum QkDomFlaw flaw, const char **out_err, size_t *out_s
                     QkDomainTable nxt = base;
                     QkHandle cap = { target, base.domains[target].generation };
                     if (qk_domains_kill(&nxt, cap, by) == QK_DOM_OK) {
-                        if (base.domains[target].parent != by) { viol = "non-parent killed domain"; break; }
+                        if (base.domains[target].parent != by) {
+                            viol = "non-parent killed domain";
+                            break;
+                        }
                         State ns = pack_state(&nxt);
                         seen_insert(&sn, &ns);
                     }
@@ -243,7 +255,10 @@ int main(void) {
     }
     printf("domains checker: clean model holds (%zu states)\n", states);
 
-    static const struct { enum QkDomFlaw f; const char *name; } FLAWS[] = {
+    static const struct {
+        enum QkDomFlaw f;
+        const char *name;
+    } FLAWS[] = {
         { QK_DFLAW_FREE_CHILD, "FreeChild" },
         { QK_DFLAW_KILL_SKIPS_CHILDREN, "KillSkipsChildren" },
         { QK_DFLAW_REFUND_PIN_AT_DEATH, "RefundPinAtDeath" },

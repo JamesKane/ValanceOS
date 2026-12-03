@@ -21,9 +21,9 @@ enum QkLoadErr qk_load(const BiImage *image, uint64_t root, uint64_t floor,
         BiSegment s = bi_image_segment(image, i);
         uint64_t end = (s.va + s.mem_len + QK_PAGE - 1) & ~(QK_PAGE - 1);
         if (end > stack_base - QK_PAGE) return QK_LOAD_OVER_KERNEL;
-        enum QkAccess access = (s.flags & BI_EXEC) ? QK_ACCESS_USER_RX
-                             : (s.flags & BI_WRITE) ? QK_ACCESS_USER_RW
-                             : QK_ACCESS_USER_RO;
+        enum QkAccess access = (s.flags & BI_EXEC)    ? QK_ACCESS_USER_RX
+                               : (s.flags & BI_WRITE) ? QK_ACCESS_USER_RW
+                                                      : QK_ACCESS_USER_RO;
         size_t dlen = 0;
         const uint8_t *data = bi_image_payload(image, &s, &dlen);
         for (uint64_t va = s.va; va < end; va += QK_PAGE) {

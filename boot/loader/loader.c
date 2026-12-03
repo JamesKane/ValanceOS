@@ -19,10 +19,10 @@ typedef struct {
 } EfiGuid;
 
 static constexpr EfiGuid GUID_LOADED_IMAGE = { 0x5b1b31a1u, 0x9562u, 0x11d2u, { 0x8e, 0x3f, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } };
-static constexpr EfiGuid GUID_SIMPLE_FS    = { 0x964e5b22u, 0x6459u, 0x11d2u, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } };
-static constexpr EfiGuid GUID_RNG          = { 0x3152bca5u, 0xeadeu, 0x433du, { 0x86, 0x2e, 0xc0, 0x1c, 0xdc, 0x29, 0x1f, 0x44 } };
-static constexpr EfiGuid GUID_ACPI20       = { 0x8868e871u, 0xe4f1u, 0x11d3u, { 0xbc, 0x22, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81 } };
-static constexpr EfiGuid GUID_DTB          = { 0xb1b621d5u, 0xf19cu, 0x41a5u, { 0x83, 0x0b, 0xd9, 0x15, 0x2c, 0x69, 0xaa, 0xe0 } };
+static constexpr EfiGuid GUID_SIMPLE_FS = { 0x964e5b22u, 0x6459u, 0x11d2u, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } };
+static constexpr EfiGuid GUID_RNG = { 0x3152bca5u, 0xeadeu, 0x433du, { 0x86, 0x2e, 0xc0, 0x1c, 0xdc, 0x29, 0x1f, 0x44 } };
+static constexpr EfiGuid GUID_ACPI20 = { 0x8868e871u, 0xe4f1u, 0x11d3u, { 0xbc, 0x22, 0x00, 0x80, 0xc7, 0x3c, 0x88, 0x81 } };
+static constexpr EfiGuid GUID_DTB = { 0xb1b621d5u, 0xf19cu, 0x41a5u, { 0x83, 0x0b, 0xd9, 0x15, 0x2c, 0x69, 0xaa, 0xe0 } };
 
 static bool guid_eq(const EfiGuid *a, const EfiGuid *b) {
     if (a->d1 != b->d1 || a->d2 != b->d2 || a->d3 != b->d3) return false;
@@ -221,8 +221,7 @@ static bool cpu_random(uint8_t out[32]) {
         __asm__ volatile(
             "mrs %0, S3_3_C2_C4_0\n"
             "cset %1, eq"
-            : "=r"(v), "=r"(failed)
-        );
+            : "=r"(v), "=r"(failed));
         if (failed != 0) return false;
         for (size_t j = 0; j < 8; ++j) out[i * 8 + j] = (uint8_t)(v >> (j * 8));
     }
@@ -261,11 +260,17 @@ static enum HoBad add_map(HoRegions *m, const uint8_t *buf, size_t size, size_t 
         memcpy(&d, buf + off, sizeof(d));
         enum HoKind kind = HO_KIND_RESERVED;
         switch (d.kind) {
-        case 1: case 2: case 3: case 4: case 7: kind = HO_KIND_FREE; break;
-        case 5: case 6: kind = HO_KIND_RUNTIME; break;
+        case 1:
+        case 2:
+        case 3:
+        case 4:
+        case 7: kind = HO_KIND_FREE; break;
+        case 5:
+        case 6: kind = HO_KIND_RUNTIME; break;
         case 8: kind = HO_KIND_UNUSABLE; break;
         case 9: kind = HO_KIND_TABLES; break;
-        case 11: case 12: continue;
+        case 11:
+        case 12: continue;
         default: kind = HO_KIND_RESERVED; break;
         }
         enum HoBad err = ho_regions_claim(m, d.base, d.pages * HO_PAGE, kind);
@@ -290,7 +295,7 @@ static enum HoBad keep_table(HoRegions *m, uint64_t at, uint64_t bytes) {
 
 static void clean_range(uint64_t a, uint64_t n) {
     for (uint64_t p = a & ~63ULL; p < a + n; p += 64) {
-        __asm__ volatile("dc cvac, %0" :: "r"(p) : "memory");
+        __asm__ volatile("dc cvac, %0" ::"r"(p) : "memory");
     }
 }
 
@@ -320,9 +325,8 @@ static void clean_range(uint64_t a, uint64_t n) {
         "dsb sy\n"
         "isb\n"
         "mov x0, x1\n"
-        "br x2\n"
-        :: "r"(x1), "r"(x2) : "x0", "x9", "memory"
-    );
+        "br x2\n" ::"r"(x1),
+        "r"(x2) : "x0", "x9", "memory");
     __builtin_unreachable();
 }
 

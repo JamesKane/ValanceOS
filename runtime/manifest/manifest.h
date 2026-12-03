@@ -66,15 +66,29 @@ enum ManWhatKind : uint8_t {
 typedef struct {
     enum ManWhatKind kind;
     union {
-        struct { bool spawn; } own;
+        struct {
+            bool spawn;
+        } own;
         uint16_t port;
-        struct { uint64_t words; } memory;
-        struct { uint64_t words; uint64_t va; } buffer;
-        struct { uint64_t entries; uint64_t va; } ring;
+        struct {
+            uint64_t words;
+        } memory;
+        struct {
+            uint64_t words;
+            uint64_t va;
+        } buffer;
+        struct {
+            uint64_t entries;
+            uint64_t va;
+        } ring;
         uint16_t client;
         uint16_t server;
-        struct { uint32_t function; } trap;
-        struct { uint64_t va; } window;
+        struct {
+            uint32_t function;
+        } trap;
+        struct {
+            uint64_t va;
+        } window;
         uint16_t received;
         uint16_t child;
     };

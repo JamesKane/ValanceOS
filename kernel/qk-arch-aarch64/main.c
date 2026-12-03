@@ -57,7 +57,10 @@ void *memmove(void *dst, const void *src, size_t n) {
 }
 
 static bool str_eq(const char *a, const char *b) {
-    while (*a && *a == *b) { ++a; ++b; }
+    while (*a && *a == *b) {
+        ++a;
+        ++b;
+    }
     return *a == *b;
 }
 
@@ -138,8 +141,8 @@ static void field(const char *name, uint64_t v) {
 
 [[noreturn]] static void power_off(void) {
     register uint64_t x0 __asm__("x0") = 0x8400'0008ULL;
-    if (g_level == 2) __asm__ volatile("smc #0" :: "r"(x0));
-    else __asm__ volatile("hvc #0" :: "r"(x0));
+    if (g_level == 2) __asm__ volatile("smc #0" ::"r"(x0));
+    else __asm__ volatile("hvc #0" ::"r"(x0));
     while (true) __asm__ volatile("wfe");
 }
 
@@ -195,7 +198,11 @@ static void hal_win_unmap(void *ctx, uint8_t w) {
         __asm__ volatile("dsb ishst\ntlbi vmalle1\ndsb nsh\nisb" ::: "memory");
     }
 }
-static bool hal_always_true(void *ctx, uint8_t idx) { (void)ctx; (void)idx; return true; }
+static bool hal_always_true(void *ctx, uint8_t idx) {
+    (void)ctx;
+    (void)idx;
+    return true;
+}
 static void hal_free_mem(void *ctx, uint8_t m) {
     (void)ctx;
     if (g_mem_pa[m] != 0) {
@@ -297,11 +304,11 @@ uint64_t el0_trap(void) {
     switch (trap.kind) {
     case QK_TRAP_CALL: break;
     case QK_TRAP_INSTRUCTION: g_outcome = (End){ END_KILLED, "instruction", far }; return 0;
-    case QK_TRAP_DATA:        g_outcome = (End){ END_KILLED, "data", far }; return 0;
-    case QK_TRAP_PC:          g_outcome = (End){ END_KILLED, "pc", far }; return 0;
-    case QK_TRAP_SP:          g_outcome = (End){ END_KILLED, "sp", far }; return 0;
-    case QK_TRAP_ILLEGAL:     g_outcome = (End){ END_KILLED, "illegal", far }; return 0;
-    case QK_TRAP_OTHER:       g_outcome = (End){ END_KILLED, "other", esr }; return 0;
+    case QK_TRAP_DATA: g_outcome = (End){ END_KILLED, "data", far }; return 0;
+    case QK_TRAP_PC: g_outcome = (End){ END_KILLED, "pc", far }; return 0;
+    case QK_TRAP_SP: g_outcome = (End){ END_KILLED, "sp", far }; return 0;
+    case QK_TRAP_ILLEGAL: g_outcome = (End){ END_KILLED, "illegal", far }; return 0;
+    case QK_TRAP_OTHER: g_outcome = (End){ END_KILLED, "other", esr }; return 0;
     }
 
     QkCall call = qk_sys_decode(FRAME[8], FRAME[0], FRAME[1], FRAME[2]);
@@ -455,7 +462,7 @@ uint64_t el0_irq(void) {
     case QK_IRQ_SPURIOUS:
         return 1;
     case QK_IRQ_TIMER:
-        __asm__ volatile("msr cntv_ctl_el0, xzr\nisb\nmsr icc_eoir1_el1, %0" :: "r"(id));
+        __asm__ volatile("msr cntv_ctl_el0, xzr\nisb\nmsr icc_eoir1_el1, %0" ::"r"(id));
         g_outcome = (End){ END_PREEMPTED, nullptr, 0 };
         return 0;
     case QK_IRQ_OTHER:
@@ -483,9 +490,7 @@ static void switch_to(uint64_t root) {
         "isb\n"
         "tlbi vmalle1\n"
         "dsb nsh\n"
-        "isb"
-        :: "r"(root) : "memory"
-    );
+        "isb" ::"r"(root) : "memory");
 }
 
 static void enable_mmu(uint64_t root) {
@@ -502,14 +507,15 @@ static void enable_mmu(uint64_t root) {
         "msr ttbr0_el1, %3\n"
         "dsb sy\nisb\ntlbi vmalle1\ndsb nsh\nisb\n"
         "msr sctlr_el1, %4\n"
-        "isb\nic iallu\ndsb nsh\nisb"
-        :: "r"(vbar), "r"(mair), "r"(tcr), "r"(root), "r"(sctlr) : "memory"
-    );
+        "isb\nic iallu\ndsb nsh\nisb" ::"r"(vbar),
+        "r"(mair), "r"(tcr), "r"(root), "r"(sctlr) : "memory");
 }
 
 static inline uint32_t read32(uint64_t at) { return *(volatile const uint32_t *)(uintptr_t)at; }
 static inline void write32(uint64_t at, uint32_t v) { *(volatile uint32_t *)(uintptr_t)at = v; }
-static void settled(uint64_t dist) { while ((read32(dist) & (1u << 31)) != 0) {} }
+static void settled(uint64_t dist) {
+    while ((read32(dist) & (1u << 31)) != 0) {}
+}
 
 static void start_gic(uint64_t dist, uint64_t redist, uint64_t len) {
     uint32_t ctlr = read32(dist);
@@ -538,7 +544,7 @@ static void start_gic(uint64_t dist, uint64_t redist, uint64_t len) {
     write32(sgi + 0x80, read32(sgi + 0x80) & ~bit);
     write32(sgi + 0xc04, read32(sgi + 0xc04) | (2u << ((QK_TIMER_LINE - 16) * 2)));
     *(volatile uint8_t *)(uintptr_t)(sgi + 0x400 + QK_TIMER_LINE) = 0xffu;
-    __asm__ volatile("msr cntkctl_el1, %0\nmsr icc_ctlr_el1, %1" :: "r"(0x303ULL), "r"(2ULL));
+    __asm__ volatile("msr cntkctl_el1, %0\nmsr icc_ctlr_el1, %1" ::"r"(0x303ULL), "r"(2ULL));
 #endif
     write32(sgi + 0x80, read32(sgi + 0x80) | bit);
     write32(sgi + 0xc04, read32(sgi + 0xc04) & ~(2u << ((QK_TIMER_LINE - 16) * 2)));
@@ -556,9 +562,8 @@ static void start_gic(uint64_t dist, uint64_t redist, uint64_t len) {
         "msr icc_ctlr_el1, xzr\n"
         "mov %0, #1\n"
         "msr icc_igrpen1_el1, %0\nisb"
-        : "=&r"(tmp)
-    );
-    __asm__ volatile("msr cntkctl_el1, %0" :: "r"(2ULL));
+        : "=&r"(tmp));
+    __asm__ volatile("msr cntkctl_el1, %0" ::"r"(2ULL));
 }
 
 static uint64_t now_ticks(void) {
@@ -568,7 +573,7 @@ static uint64_t now_ticks(void) {
 }
 
 static void arm_timer(uint64_t at) {
-    __asm__ volatile("msr cntv_cval_el0, %0\nmsr cntv_ctl_el0, %1\nisb" :: "r"(at), "r"(1ULL));
+    __asm__ volatile("msr cntv_cval_el0, %0\nmsr cntv_ctl_el0, %1\nisb" ::"r"(at), "r"(1ULL));
 }
 
 static void map_range(uint64_t root, uint64_t base, uint64_t len, enum QkAccess a, QkFrames *frames) {
@@ -612,9 +617,9 @@ static const ManInstance *find_instance(const char *name) {
     if (qk_mmu_new_root(&RAM, &g_frames, &g_kernel_root) != QK_MMU_OK) die("no memory");
     for (size_t i = 0; i < kernel.count; ++i) {
         BiSegment s = bi_image_segment(&kernel, i);
-        enum QkAccess a = (s.flags & BI_EXEC) ? QK_ACCESS_KERNEL_RX
-                        : (s.flags & BI_WRITE) ? QK_ACCESS_KERNEL_RW
-                        : QK_ACCESS_KERNEL_RO;
+        enum QkAccess a = (s.flags & BI_EXEC)    ? QK_ACCESS_KERNEL_RX
+                          : (s.flags & BI_WRITE) ? QK_ACCESS_KERNEL_RW
+                                                 : QK_ACCESS_KERNEL_RO;
         uint64_t len = (s.mem_len + QK_PAGE - 1) & ~(QK_PAGE - 1);
         map_range(g_kernel_root, s.va, len, a, &g_frames);
     }
@@ -623,10 +628,10 @@ static const ManInstance *find_instance(const char *name) {
         enum QkAccess a = QK_ACCESS_KERNEL_RO;
         switch (r.kind) {
         case HO_KIND_FREE:
-        case HO_KIND_STACK:   a = QK_ACCESS_KERNEL_RW; break;
+        case HO_KIND_STACK: a = QK_ACCESS_KERNEL_RW; break;
         case HO_KIND_BUNDLE:
         case HO_KIND_HANDOFF:
-        case HO_KIND_TABLES:  a = QK_ACCESS_KERNEL_RO; break;
+        case HO_KIND_TABLES: a = QK_ACCESS_KERNEL_RO; break;
         case HO_KIND_KERNEL:
         case HO_KIND_RESERVED:
         case HO_KIND_RUNTIME:
@@ -723,16 +728,16 @@ static const ManInstance *find_instance(const char *name) {
         switch (g->what.kind) {
         case MAN_WHAT_OWN:
             ok_grant = qk_domain_grant(&g_doms, g->domain, g->slot, (QkCap){
-                .kind = QK_CAP_OWN,
-                .flags = g->what.own.spawn ? QK_CAP_FLAG_SPAWN : 0,
-                .target = { g->domain, g_doms.domains[g->domain].generation },
-            });
+                                                                        .kind = QK_CAP_OWN,
+                                                                        .flags = g->what.own.spawn ? QK_CAP_FLAG_SPAWN : 0,
+                                                                        .target = { g->domain, g_doms.domains[g->domain].generation },
+                                                                    });
             break;
         case MAN_WHAT_CHILD:
             ok_grant = qk_domain_grant(&g_doms, g->domain, g->slot, (QkCap){
-                .kind = QK_CAP_CHILD,
-                .target = { g->what.child, g_doms.domains[g->what.child].generation },
-            });
+                                                                        .kind = QK_CAP_CHILD,
+                                                                        .target = { g->what.child, g_doms.domains[g->what.child].generation },
+                                                                    });
             break;
         case MAN_WHAT_SERVER:
             ok_grant = qk_ipc_grant_server(&g_ipc, g->domain, g->slot, ep_handles[g->what.server]);
@@ -770,7 +775,10 @@ static const ManInstance *find_instance(const char *name) {
                 }
             }
             if (g_queue.len > 0) continue;
-            if (any_parked) { __asm__ volatile("yield"); continue; }
+            if (any_parked) {
+                __asm__ volatile("yield");
+                continue;
+            }
             break;
         }
         uint16_t d = (uint16_t)idx;

@@ -2,6 +2,7 @@
 // FIPS 180-4 SHA-256. Freestanding C23.
 #include "bootimage.h"
 
+// clang-format off
 static constexpr uint32_t K[64] = {
     0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
     0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
@@ -12,6 +13,7 @@ static constexpr uint32_t K[64] = {
     0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
     0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u,
 };
+// clang-format on
 
 static inline uint32_t rotr32(uint32_t x, unsigned n) {
     return (x >> n) | (x << (32u - n));
@@ -19,7 +21,7 @@ static inline uint32_t rotr32(uint32_t x, unsigned n) {
 
 static inline uint32_t be32(const uint8_t *p) {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
-           ((uint32_t)p[2] << 8)  | (uint32_t)p[3];
+           ((uint32_t)p[2] << 8) | (uint32_t)p[3];
 }
 
 static void sha256_block(uint32_t h[8], const uint8_t b[64]) {
@@ -41,17 +43,35 @@ static void sha256_block(uint32_t h[8], const uint8_t b[64]) {
         uint32_t s0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
         uint32_t maj = (a & b2) ^ (a & c) ^ (b2 & c);
         uint32_t t2 = s0 + maj;
-        x = g; g = f; f = e; e = d + t1;
-        d = c; c = b2; b2 = a; a = t1 + t2;
+        x = g;
+        g = f;
+        f = e;
+        e = d + t1;
+        d = c;
+        c = b2;
+        b2 = a;
+        a = t1 + t2;
     }
-    h[0] += a; h[1] += b2; h[2] += c; h[3] += d;
-    h[4] += e; h[5] += f;  h[6] += g; h[7] += x;
+    h[0] += a;
+    h[1] += b2;
+    h[2] += c;
+    h[3] += d;
+    h[4] += e;
+    h[5] += f;
+    h[6] += g;
+    h[7] += x;
 }
 
 void bi_sha256(const uint8_t *data, size_t len, uint8_t out[32]) {
     uint32_t h[8] = {
-        0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
-        0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u,
+        0x6a09e667u,
+        0xbb67ae85u,
+        0x3c6ef372u,
+        0xa54ff53au,
+        0x510e527fu,
+        0x9b05688cu,
+        0x1f83d9abu,
+        0x5be0cd19u,
     };
     size_t off = 0;
     while (off + 64 <= len) {

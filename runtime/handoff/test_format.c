@@ -6,23 +6,27 @@
 #include <string.h>
 
 static int g_fails = 0;
-#define CHECK(cond, ...) do { \
-    if (!(cond)) { \
-        fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
-        fprintf(stderr, __VA_ARGS__); \
-        fprintf(stderr, "\n"); \
-        ++g_fails; \
-    } \
-} while (0)
+#define CHECK(cond, ...) \
+    do { \
+        if (!(cond)) { \
+            fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
+            fprintf(stderr, __VA_ARGS__); \
+            fprintf(stderr, "\n"); \
+            ++g_fails; \
+        } \
+    } while (0)
 
 static constexpr uint64_t P = HO_PAGE;
 
 static void set32(uint8_t *b, size_t at, uint32_t v) {
-    b[at] = (uint8_t)v; b[at + 1] = (uint8_t)(v >> 8);
-    b[at + 2] = (uint8_t)(v >> 16); b[at + 3] = (uint8_t)(v >> 24);
+    b[at] = (uint8_t)v;
+    b[at + 1] = (uint8_t)(v >> 8);
+    b[at + 2] = (uint8_t)(v >> 16);
+    b[at + 3] = (uint8_t)(v >> 24);
 }
 static void set64(uint8_t *b, size_t at, uint64_t v) {
-    set32(b, at, (uint32_t)v); set32(b, at + 4, (uint32_t)(v >> 32));
+    set32(b, at, (uint32_t)v);
+    set32(b, at + 4, (uint32_t)(v >> 32));
 }
 static uint64_t get64(const uint8_t *b, size_t at) {
     uint64_t v = 0;
@@ -76,21 +80,26 @@ static size_t row_of(enum HoKind k) {
     return 0;
 }
 
-#define CHECK_BROKEN(mut, want) do { \
-    uint8_t _b[16384]; size_t _n = make_good(_b); \
-    { mut; } \
-    enum HoBad _e = ho_parse(_b, _n, nullptr); \
-    CHECK(_e == (want), "expected %u got %u", (unsigned)(want), (unsigned)_e); \
-} while (0)
+#define CHECK_BROKEN(mut, want) \
+    do { \
+        uint8_t _b[16384]; \
+        size_t _n = make_good(_b); \
+        { mut; } \
+        enum HoBad _e = ho_parse(_b, _n, nullptr); \
+        CHECK(_e == (want), "expected %u got %u", (unsigned)(want), (unsigned)_e); \
+    } while (0)
 
-#define CHECK_WITH(mut, want) do { \
-    HoRegions _m = {}; make_map(&_m); \
-    HoFacts _f = make_facts(); \
-    { mut; } \
-    uint8_t _b[16384]; size_t _n = 0; \
-    enum HoBad _e = ho_write(_b, sizeof(_b), &_f, &_m, &_n); \
-    CHECK(_e == (want), "with expected %u got %u", (unsigned)(want), (unsigned)_e); \
-} while (0)
+#define CHECK_WITH(mut, want) \
+    do { \
+        HoRegions _m = {}; \
+        make_map(&_m); \
+        HoFacts _f = make_facts(); \
+        { mut; } \
+        uint8_t _b[16384]; \
+        size_t _n = 0; \
+        enum HoBad _e = ho_write(_b, sizeof(_b), &_f, &_m, &_n); \
+        CHECK(_e == (want), "with expected %u got %u", (unsigned)(want), (unsigned)_e); \
+    } while (0)
 
 static void test_good(void) {
     uint8_t buf[16384];
@@ -99,7 +108,8 @@ static void test_good(void) {
     CHECK(ho_length_of(buf, n, &len) == HO_OK && len == n, "length_of");
     HoHandoff h = {};
     CHECK(ho_parse(buf, n, &h) == HO_OK, "parse");
-    uint8_t sevens[32]; memset(sevens, 7, 32);
+    uint8_t sevens[32];
+    memset(sevens, 7, 32);
     CHECK(memcmp(h.seed, sevens, 32) == 0 && h.level == 2 && h.rsdp == 0x4c00'0018 && h.dtb == 0, "fields");
     CHECK(ho_strong(&h), "strong");
     uint64_t total = 0, end = 0;
@@ -114,9 +124,11 @@ static void test_good(void) {
 }
 
 static void test_counter_seed(void) {
-    HoRegions m = {}; make_map(&m);
+    HoRegions m = {};
+    make_map(&m);
     HoFacts f = make_facts();
-    uint8_t buf[16384]; size_t n = 0;
+    uint8_t buf[16384];
+    size_t n = 0;
     HoHandoff h = {};
     f.entropy = HO_FROM_COUNTER;
     CHECK(ho_write(buf, sizeof(buf), &f, &m, &n) == HO_OK, "write counter");
@@ -131,7 +143,8 @@ static void test_rules(void) {
     CHECK(ho_parse(z16, 0, nullptr) == HO_BAD_SHORT, "empty");
     CHECK(ho_length_of(z16, 8, nullptr) == HO_BAD_SHORT, "short len");
     CHECK(ho_length_of(z16, 16, nullptr) == HO_BAD_MAGIC, "bad magic len");
-    uint8_t b[16384]; size_t n = make_good(b);
+    uint8_t b[16384];
+    size_t n = make_good(b);
     set64(b, 8, UINT64_MAX);
     CHECK(ho_length_of(b, n, nullptr) == HO_BAD_LENGTH, "huge len");
 
@@ -205,16 +218,24 @@ static void test_page_model(void) {
     for (int iter = 0; iter < 3000; ++iter) {
         ho_regions_init(&m);
         uint32_t model[PAGES] = {};
-        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
         uint64_t steps = 1 + (x % 40);
         for (uint64_t s = 0; s < steps; ++s) {
-            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
             uint64_t a = x % PAGES;
             uint64_t rem = PAGES - a;
             if (rem > 30) rem = 30;
-            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
             uint64_t n = 1 + (x % rem);
-            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
             enum HoKind k = KINDS[x % 5];
             CHECK(ho_regions_claim(&m, a * P, n * P, k) == HO_OK, "model claim");
             for (uint64_t p = a; p < a + n; ++p) model[p] = (uint32_t)k;
@@ -239,34 +260,57 @@ static void test_fuzz(void) {
     uint8_t b[16384];
     uint64_t x = 0x2545'f491'4f6c'dd1dULL;
     static constexpr uint64_t EDGE[] = {
-        0, 1, 4095, 4096, UINT32_MAX, UINT64_MAX, UINT64_MAX - 4095, 1ULL << 63, 0x4a00'0000, 0x4b00'0000,
+        0,
+        1,
+        4095,
+        4096,
+        UINT32_MAX,
+        UINT64_MAX,
+        UINT64_MAX - 4095,
+        1ULL << 63,
+        0x4a00'0000,
+        0x4b00'0000,
     };
     uint64_t ok = 0, refused = 0;
     for (int iter = 0; iter < 500'000; ++iter) {
         memcpy(b, base, blen);
         size_t cur_len = blen;
-        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
         uint64_t mods = 1 + (x % 3);
         for (uint64_t m = 0; m < mods; ++m) {
-            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
             size_t at = (size_t)(x % (blen - 8)) & ~(size_t)7;
-            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
             uint64_t kind = x % 3;
-            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
             if (kind == 0) {
                 set64(b, at, EDGE[x % (sizeof(EDGE) / sizeof(EDGE[0]))]);
             } else if (kind == 1) {
                 size_t bi = (size_t)(x % 8);
-                x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
                 b[at + bi] ^= (uint8_t)(1u << (x % 8));
             } else {
                 uint64_t v = get64(b, at);
                 set64(b, at, v + (x % 3) * 4096ULL - 4096ULL);
             }
         }
-        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
         if ((x % 16) == 0) {
-            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
             cur_len = (size_t)(x % blen);
         }
         HoHandoff h = {};

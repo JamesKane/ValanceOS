@@ -57,28 +57,55 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
         // Fill server slot 3 with a Signal so server has NO free slots
         qk_domain_grant(&e.doms, 1, 3, (QkCap){ .kind = QK_CAP_SIGNAL, .target = e.sig });
         // Client A calls with gift=slot 2 (Raiser). Client A has slot 3 free (reserved for reply).
-        if (qk_ipc_call(&e.ipc, 0, 1, 42, 2) != QK_IPC_OK) { *why = "call failed"; return false; }
+        if (qk_ipc_call(&e.ipc, 0, 1, 42, 2) != QK_IPC_OK) {
+            *why = "call failed";
+            return false;
+        }
         // Check GiftTakenAtCall: gift must still be in client A's slot 2 while queued
-        if (e.doms.domains[0].caps[2].kind != QK_CAP_RAISER) { *why = "GiftTakenAtCall"; return false; }
+        if (e.doms.domains[0].caps[2].kind != QK_CAP_RAISER) {
+            *why = "GiftTakenAtCall";
+            return false;
+        }
         // Server try_recv must return FULL and NOT drop gift
-        uint16_t from = 0; uint64_t arg = 0; uint32_t gs = QK_NO_GIFT;
-        if (qk_ipc_try_recv(&e.ipc, 1, 1, &from, &arg, &gs) != QK_IPC_FULL) { *why = "FullTableDropsGift"; return false; }
-        if (e.doms.domains[0].caps[2].kind != QK_CAP_RAISER) { *why = "FullTableDropsGift2"; return false; }
+        uint16_t from = 0;
+        uint64_t arg = 0;
+        uint32_t gs = QK_NO_GIFT;
+        if (qk_ipc_try_recv(&e.ipc, 1, 1, &from, &arg, &gs) != QK_IPC_FULL) {
+            *why = "FullTableDropsGift";
+            return false;
+        }
+        if (e.doms.domains[0].caps[2].kind != QK_CAP_RAISER) {
+            *why = "FullTableDropsGift2";
+            return false;
+        }
         // Free server slot 3, then try_recv succeeds and moves gift without copying
         qk_ipc_close_cap(&e.ipc, 1, 3);
         if (qk_ipc_try_recv(&e.ipc, 1, 1, &from, &arg, &gs) != QK_IPC_OK || from != 0 || arg != 42 || gs != 3) {
-            *why = "try_recv failed"; return false;
+            *why = "try_recv failed";
+            return false;
         }
-        if (e.doms.domains[0].caps[2].kind != QK_CAP_NONE) { *why = "GiftCopied"; return false; }
+        if (e.doms.domains[0].caps[2].kind != QK_CAP_NONE) {
+            *why = "GiftCopied";
+            return false;
+        }
         // Client A tries to fill its last slot while call is pending (reserved must block it? Here we test reply gift!)
         // Client A fills slot 2 (now free after gift moved). Slot 3 is still reserved!
         // With NoReserve, client A could also fill slot 3 if it tried to call/alloc; test directly:
-        if (e.doms.domains[0].reserved_slots != 1) { *why = "NoReserve"; return false; }
+        if (e.doms.domains[0].reserved_slots != 1) {
+            *why = "NoReserve";
+            return false;
+        }
         // Server replies with the gift back
-        if (qk_ipc_reply(&e.ipc, 1, 1, 99, gs) != QK_IPC_OK) { *why = "reply failed"; return false; }
-        bool ok = false; uint64_t val = 0; uint32_t rg = QK_NO_GIFT;
+        if (qk_ipc_reply(&e.ipc, 1, 1, 99, gs) != QK_IPC_OK) {
+            *why = "reply failed";
+            return false;
+        }
+        bool ok = false;
+        uint64_t val = 0;
+        uint32_t rg = QK_NO_GIFT;
         if (qk_ipc_call_returned(&e.ipc, 0, &ok, &val, &rg) != QK_IPC_OK || !ok || val != 99 || rg == QK_NO_GIFT) {
-            *why = "call_returned failed"; return false;
+            *why = "call_returned failed";
+            return false;
         }
     }
 
@@ -89,7 +116,10 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
         qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
         qk_ipc_try_recv(&e.ipc, 1, 1, nullptr, nullptr, nullptr);
         qk_ipc_drop_reply(&e.ipc, 1, 1);
-        if (e.ipc.thr[0] != QK_THR_ANSWERED_GONE) { *why = "DroppedReplyLeavesCaller"; return false; }
+        if (e.ipc.thr[0] != QK_THR_ANSWERED_GONE) {
+            *why = "DroppedReplyLeavesCaller";
+            return false;
+        }
     }
 
     // 3. Server death must answer queued and active callers
@@ -102,7 +132,8 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
         e.doms.domains[1].life = QK_LIFE_FREE;
         qk_ipc_domain_died(&e.ipc, 1);
         if (e.ipc.thr[0] != QK_THR_ANSWERED_GONE || e.ipc.thr[2] != QK_THR_ANSWERED_GONE) {
-            *why = "DeathLeavesCallers"; return false;
+            *why = "DeathLeavesCallers";
+            return false;
         }
     }
 
@@ -118,7 +149,8 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
         QkHandle c2 = {};
         qk_domains_create(&e.doms, 0, 1, &c2);
         if (qk_ipc_reply(&e.ipc, 1, 1, 7, QK_NO_GIFT) != QK_IPC_STALE) {
-            *why = "ReplyNoGeneration"; return false;
+            *why = "ReplyNoGeneration";
+            return false;
         }
     }
 
@@ -129,18 +161,28 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
         // Client A sends its own Client EP cap (slot 1) in flight
         qk_ipc_call(&e.ipc, 0, 1, 1, 1);
         QkObject *epo = qk_obj_deref(&e.ipc, e.ep);
-        if (epo->ep.senders != count_real_senders(&e)) { *why = "InFlightNotCounted"; return false; }
+        if (epo->ep.senders != count_real_senders(&e)) {
+            *why = "InFlightNotCounted";
+            return false;
+        }
         // Both clients die
         e.doms.domains[0].life = QK_LIFE_FREE;
         qk_ipc_domain_died(&e.ipc, 0);
         e.doms.domains[2].life = QK_LIFE_FREE;
         qk_ipc_domain_died(&e.ipc, 2);
-        if (epo->ep.senders != 0) { *why = "DeathKeepsSenders"; return false; }
+        if (epo->ep.senders != 0) {
+            *why = "DeathKeepsSenders";
+            return false;
+        }
         // Server watches endpoint for NoSenders AFTER all senders already died
         qk_ipc_watch(&e.ipc, 1, 2, 1, 0x77);
-        bool got = false; uint64_t key = 0;
+        bool got = false;
+        uint64_t key = 0;
         qk_ipc_wait(&e.ipc, 1, 2, 0, &got, &key);
-        if (!got || key != 0x77) { *why = "WatchMissesPast"; return false; }
+        if (!got || key != 0x77) {
+            *why = "WatchMissesPast";
+            return false;
+        }
     }
 
     // 6. WaitSet: wake on raise, coalescing, queued reset, unwatch scrubs queue
@@ -154,28 +196,50 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
         qk_ipc_raise(&e.ipc, 0, 2);
         qk_ipc_raise(&e.ipc, 0, 2);
         QkObject *wso = qk_obj_deref(&e.ipc, e.ws);
-        if (wso->ws.ready_len != 1) { *why = "NoCoalesce"; return false; }
+        if (wso->ws.ready_len != 1) {
+            *why = "NoCoalesce";
+            return false;
+        }
 
         // Take once, then raise again -> must deliver second time (QueuedStaysSet)
-        bool got = false; uint64_t key = 0;
+        bool got = false;
+        uint64_t key = 0;
         qk_ipc_wait(&e.ipc, 1, 2, 0, &got, &key);
-        if (!got || key != 0x55) { *why = "wait1 failed"; return false; }
+        if (!got || key != 0x55) {
+            *why = "wait1 failed";
+            return false;
+        }
         qk_ipc_raise(&e.ipc, 0, 2);
         qk_ipc_wait(&e.ipc, 1, 2, 0, &got, &key);
-        if (!got || key != 0x55) { *why = "QueuedStaysSet"; return false; }
+        if (!got || key != 0x55) {
+            *why = "QueuedStaysSet";
+            return false;
+        }
 
         // Park then raise -> must wake (NoWakeOnRaise)
         qk_ipc_wait(&e.ipc, 1, 2, 100, &got, &key);
-        if (got || e.ipc.thr[1] != QK_THR_PARKED) { *why = "did not park"; return false; }
+        if (got || e.ipc.thr[1] != QK_THR_PARKED) {
+            *why = "did not park";
+            return false;
+        }
         qk_ipc_raise(&e.ipc, 0, 2);
-        if (e.ipc.thr[1] != QK_THR_WOKEN) { *why = "NoWakeOnRaise"; return false; }
+        if (e.ipc.thr[1] != QK_THR_WOKEN) {
+            *why = "NoWakeOnRaise";
+            return false;
+        }
         qk_ipc_wait_resume(&e.ipc, 1, &got, &key);
-        if (!got || key != 0x55) { *why = "resume failed"; return false; }
+        if (!got || key != 0x55) {
+            *why = "resume failed";
+            return false;
+        }
 
         // Raise then unwatch -> queued entry must be removed (RemoveLeavesQueued)
         qk_ipc_raise(&e.ipc, 0, 2);
         qk_ipc_unwatch(&e.ipc, 1, 2, 0x55);
-        if (wso->ws.ready_len != 0) { *why = "RemoveLeavesQueued"; return false; }
+        if (wso->ws.ready_len != 0) {
+            *why = "RemoveLeavesQueued";
+            return false;
+        }
     }
 
     return true;
@@ -189,7 +253,10 @@ int main(void) {
     }
     printf("ipc checker: clean model holds\n");
 
-    static const struct { enum QkIpcFlaw f; const char *name; } FLAWS[] = {
+    static const struct {
+        enum QkIpcFlaw f;
+        const char *name;
+    } FLAWS[] = {
         { QK_IFLAW_GIFT_TAKEN_AT_CALL, "GiftTakenAtCall" },
         { QK_IFLAW_GIFT_COPIED, "GiftCopied" },
         { QK_IFLAW_DEATH_LEAVES_CALLERS, "DeathLeavesCallers" },

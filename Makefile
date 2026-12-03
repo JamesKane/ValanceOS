@@ -158,7 +158,7 @@ TESTS := $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/t
 # Everything that is compiled, and nothing that is run. `compdb` reads this dry.
 build-all: vimage machc loader testkernel qk $(TESTS)
 
-test: all $(TESTS)
+test: all format-check $(TESTS)
 	./$(BUILD)/test/test_bootimage
 	./$(BUILD)/test/test_handoff
 	./$(BUILD)/test/test_qk_core
@@ -188,7 +188,7 @@ format:
 	$(CLANG_FORMAT) -i $(C_SOURCES)
 
 format-check:
-	$(CLANG_FORMAT) --dry-run --Werror $(C_SOURCES)
+	@$(CLANG_FORMAT) --dry-run --Werror $(C_SOURCES)
 
 tidy: compdb $(BUILD)/gen/virt_manifest.c
 	$(CLANG_TIDY) -p $(BUILD) --quiet $(filter %.c,$(C_SOURCES))

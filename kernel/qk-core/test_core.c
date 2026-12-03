@@ -7,14 +7,15 @@
 #include <string.h>
 
 static int g_fails = 0;
-#define CHECK(cond, ...) do { \
-    if (!(cond)) { \
-        fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
-        fprintf(stderr, __VA_ARGS__); \
-        fprintf(stderr, "\n"); \
-        ++g_fails; \
-    } \
-} while (0)
+#define CHECK(cond, ...) \
+    do { \
+        if (!(cond)) { \
+            fprintf(stderr, "FAIL %s:%d: ", __FILE__, __LINE__); \
+            fprintf(stderr, __VA_ARGS__); \
+            fprintf(stderr, "\n"); \
+            ++g_fails; \
+        } \
+    } while (0)
 
 // Sparse fake RAM initialized to DIRTY (0xa5) until explicitly zeroed.
 static constexpr uint8_t DIRTY = 0xa5;
@@ -58,7 +59,11 @@ static RamPage *ram_get_or_alloc(Ram *r, uint64_t addr) {
 static void ram_free(Ram *r) {
     for (size_t i = 0; i < HT_SIZE; ++i) {
         RamPage *p = r->buckets[i];
-        while (p) { RamPage *n = p->next; free(p); p = n; }
+        while (p) {
+            RamPage *n = p->next;
+            free(p);
+            p = n;
+        }
         r->buckets[i] = nullptr;
     }
 }
@@ -117,14 +122,19 @@ static void test_frames(void) {
 }
 
 static void test_access_bits(void) {
-    struct { enum QkAccess a; uint64_t ap; uint64_t pxn; uint64_t uxn; } cases[7] = {
+    struct {
+        enum QkAccess a;
+        uint64_t ap;
+        uint64_t pxn;
+        uint64_t uxn;
+    } cases[7] = {
         { QK_ACCESS_KERNEL_RX, 2, 0, 1 },
         { QK_ACCESS_KERNEL_RO, 2, 1, 1 },
         { QK_ACCESS_KERNEL_RW, 0, 1, 1 },
-        { QK_ACCESS_DEVICE,    0, 1, 1 },
-        { QK_ACCESS_USER_RX,   3, 1, 0 },
-        { QK_ACCESS_USER_RO,   3, 1, 1 },
-        { QK_ACCESS_USER_RW,   1, 1, 1 },
+        { QK_ACCESS_DEVICE, 0, 1, 1 },
+        { QK_ACCESS_USER_RX, 3, 1, 0 },
+        { QK_ACCESS_USER_RO, 3, 1, 1 },
+        { QK_ACCESS_USER_RW, 1, 1, 1 },
     };
     for (size_t i = 0; i < 7; ++i) {
         uint64_t e = qk_mmu_entry(0x4000'1000, cases[i].a);
@@ -180,15 +190,18 @@ static void test_mmu_and_load(void) {
 
     // Program load
     static constexpr uint64_t FLOOR = 0x0800'0000ULL;
-    uint8_t code[5000]; memset(code, 0xaa, sizeof(code));
-    uint8_t data[5000]; memset(data, 9, sizeof(data));
+    uint8_t code[5000];
+    memset(code, 0xaa, sizeof(code));
+    uint8_t data[5000];
+    memset(data, 9, sizeof(data));
     uint8_t ro[1] = { 7 };
     BiPart parts[3] = {
         { 0x10'0000, 0x2000, BI_READ | BI_EXEC, code, sizeof(code) },
         { 0x20'0000, 0x3000, BI_READ | BI_WRITE, data, sizeof(data) },
         { 0x30'0000, 0x1000, BI_READ, ro, 1 },
     };
-    uint8_t *ibuf = nullptr; size_t ilen = 0;
+    uint8_t *ibuf = nullptr;
+    size_t ilen = 0;
     CHECK(bi_write_image(0x10'0010, 0x4000, parts, 3, &ibuf, &ilen) == BI_OK, "write_image");
     BiImage img = {};
     CHECK(bi_image_parse(ibuf, ilen, &img) == BI_OK, "parse");
@@ -229,11 +242,16 @@ static void test_mmu_and_load(void) {
     ram_free(&r);
 }
 
-typedef struct { size_t waited[4]; size_t limit[4]; bool ended[4]; } Turns;
+typedef struct {
+    size_t waited[4];
+    size_t limit[4];
+    bool ended[4];
+} Turns;
 
 static size_t turns_alive(const Turns *t) {
     size_t c = 0;
-    for (size_t i = 0; i < 4; ++i) if (!t->ended[i]) ++c;
+    for (size_t i = 0; i < 4; ++i)
+        if (!t->ended[i]) ++c;
     return c;
 }
 
@@ -252,7 +270,8 @@ static void walk_turns(bool has_run, size_t me, QkQueue q, Turns t, size_t depth
         walk_turns(true, id, q, t, depth - 1, seen);
         return;
     }
-    size_t held[4]; size_t nheld = 0;
+    size_t held[4];
+    size_t nheld = 0;
     size_t x = 0;
     while (qk_queue_next(&q, &x)) held[nheld++] = x;
     for (int stop = 1; stop >= 0; --stop) {

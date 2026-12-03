@@ -43,7 +43,10 @@ enum QkDomErr qk_domains_create(QkDomainTable *t, uint16_t parent, uint32_t gran
     if (t->domains[parent].budget < grant) return QK_DOM_BUDGET;
     size_t slot = t->cap_domains;
     for (size_t s = 0; s < t->cap_domains; ++s) {
-        if (t->domains[s].life == QK_LIFE_FREE) { slot = s; break; }
+        if (t->domains[s].life == QK_LIFE_FREE) {
+            slot = s;
+            break;
+        }
     }
     if (slot == t->cap_domains) return QK_DOM_EXHAUSTED;
     if (!DFLAW(t, QK_DFLAW_FREE_CHILD)) {

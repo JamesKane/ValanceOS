@@ -35,8 +35,7 @@ __asm__(
     "msr fpsr, x2\n"
     "mov x8, #0\n"
     "mov x0, #0\n"
-    "svc #0\n"
-);
+    "svc #0\n");
 #elif defined(PROBE_fresh_regs)
 __asm__(
     ".global _start\n"
@@ -64,8 +63,7 @@ __asm__(
     "2: mov x0, #2\nb 4f\n"
     "3: mov x0, #3\nb 4f\n"
     "5: mov x0, #4\n"
-    "4: mov x8, #0\nsvc #0\n"
-);
+    "4: mov x8, #0\nsvc #0\n");
 #elif defined(PROBE_call_keeps_regs)
 __asm__(
     ".global _start\n"
@@ -99,8 +97,7 @@ __asm__(
     "1: mov x0, #1\nb 4f\n"
     "2: mov x0, #2\nb 4f\n"
     "3: mov x0, #3\n"
-    "4: mov x8, #0\nsvc #0\n"
-);
+    "4: mov x8, #0\nsvc #0\n");
 #elif defined(PROBE_spin)
 __asm__(
     ".global _start\n"
@@ -116,8 +113,7 @@ __asm__(
     "msr fpcr, x2\n"
     "mov x2, #(1 << 27)\n"
     "msr fpsr, x2\n"
-    "1: b 1b\n"
-);
+    "1: b 1b\n");
 #elif defined(PROBE_mask_irq)
 __asm__(".global _start\n_start:\nmsr daifset, #0xf\n1: b 1b\n");
 #elif defined(PROBE_timer_off)
@@ -132,16 +128,14 @@ __asm__(
     ".set FPMODE, 1 << 22\n"
     ".set FPSTATUS, 1 << 27\n"
     ".set FLAGS, 0x9\n"
-    ".include \"user/probe/regs.s\"\n"
-);
+    ".include \"user/probe/regs.s\"\n");
 #elif defined(PROBE_regs_b)
 __asm__(
     ".set SEED, 0x200\n"
     ".set FPMODE, 2 << 22\n"
     ".set FPSTATUS, 1\n"
     ".set FLAGS, 0x6\n"
-    ".include \"user/probe/regs.s\"\n"
-);
+    ".include \"user/probe/regs.s\"\n");
 #else
 
 [[maybe_unused]] static inline uint64_t syscall3(uint64_t n, uint64_t a, uint64_t b, uint64_t c, uint64_t *out1) {
@@ -253,11 +247,21 @@ __attribute__((noinline)) static uint64_t deeper(uint64_t n) {
 #elif defined(PROBE_bad_pointers)
     static const char MINE[] = "mine";
     uint64_t mp = (uint64_t)(uintptr_t)MINE;
-    const struct { uint64_t at; uint64_t len; } refused[] = {
-        { KERNEL_ADDR, 16 }, { KERNEL_ADDR + 0x2000, 16 }, { UART_ADDR, 4 },
-        { GICD_ADDR, 4 }, { GICR_ADDR, 4 }, { 0, 8 }, { 0x4000'0000ULL, 8 },
-        { UINT64_MAX - 3, 8 }, { 0x7fff'ffff'0000ULL, 8 },
-        { mp, 4096 * 1024 }, { mp, UINT64_MAX },
+    const struct {
+        uint64_t at;
+        uint64_t len;
+    } refused[] = {
+        { KERNEL_ADDR, 16 },
+        { KERNEL_ADDR + 0x2000, 16 },
+        { UART_ADDR, 4 },
+        { GICD_ADDR, 4 },
+        { GICR_ADDR, 4 },
+        { 0, 8 },
+        { 0x4000'0000ULL, 8 },
+        { UINT64_MAX - 3, 8 },
+        { 0x7fff'ffff'0000ULL, 8 },
+        { mp, 4096 * 1024 },
+        { mp, UINT64_MAX },
     };
     for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); ++i) {
         if (syscall2(SYS_DEBUG, refused[i].at, refused[i].len) != REFUSED) sys_exit(1);

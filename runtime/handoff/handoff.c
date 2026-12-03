@@ -134,10 +134,10 @@ enum HoBad ho_parse(const uint8_t *bytes, size_t len, HoHandoff *out) {
             if (r.base == ho_region_end(last) && r.kind == last.kind) return HO_BAD_NOT_MERGED;
         }
         switch (kind) {
-        case HO_KIND_BUNDLE:   ++bundles; break;
-        case HO_KIND_HANDOFF:  ++handoffs; break;
-        case HO_KIND_STACK:    ++stacks; break;
-        case HO_KIND_KERNEL:   ++kernels; break;
+        case HO_KIND_BUNDLE: ++bundles; break;
+        case HO_KIND_HANDOFF: ++handoffs; break;
+        case HO_KIND_STACK: ++stacks; break;
+        case HO_KIND_KERNEL: ++kernels; break;
         case HO_KIND_FREE:
         case HO_KIND_TABLES:
         case HO_KIND_RESERVED:
@@ -233,7 +233,10 @@ enum HoBad ho_regions_claim(HoRegions *m, uint64_t base, uint64_t len, enum HoKi
     size_t i = 0;
     while (i < m->n) {
         HoRegion r = m->list[i];
-        if (ho_region_end(r) <= base) { ++i; continue; }
+        if (ho_region_end(r) <= base) {
+            ++i;
+            continue;
+        }
         if (r.base >= end) break;
         regions_remove(m, i);
         if (r.base < base) {
@@ -261,7 +264,10 @@ enum HoBad ho_write(uint8_t *out, size_t out_cap, const HoFacts *f, const HoRegi
     size_t n = HO_HEADER + map->n * HO_REGION_BYTES;
     if (out_cap < n) return HO_BAD_SHORT;
     for (size_t i = 0; i < n; ++i) out[i] = 0;
-    out[0] = 'V'; out[1] = 'H'; out[2] = 'N'; out[3] = 'D';
+    out[0] = 'V';
+    out[1] = 'H';
+    out[2] = 'N';
+    out[3] = 'D';
     put_u32(out, 4, HO_VERSION);
     put_u64(out, 8, (uint64_t)n);
     for (size_t i = 0; i < 32; ++i) out[16 + i] = f->seed[i];

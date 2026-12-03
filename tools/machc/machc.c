@@ -17,19 +17,28 @@
 
 static void *xmalloc(size_t n) {
     void *p = malloc(n ? n : 1);
-    if (!p) { fprintf(stderr, "machc: out of memory\n"); exit(2); }
+    if (!p) {
+        fprintf(stderr, "machc: out of memory\n");
+        exit(2);
+    }
     return p;
 }
 
 static void *xcalloc(size_t cnt, size_t sz) {
     void *p = calloc(cnt ? cnt : 1, sz ? sz : 1);
-    if (!p) { fprintf(stderr, "machc: out of memory\n"); exit(2); }
+    if (!p) {
+        fprintf(stderr, "machc: out of memory\n");
+        exit(2);
+    }
     return p;
 }
 
 static void *xrealloc(void *ptr, size_t n) {
     void *p = realloc(ptr, n ? n : 1);
-    if (!p) { fprintf(stderr, "machc: out of memory\n"); exit(2); }
+    if (!p) {
+        fprintf(stderr, "machc: out of memory\n");
+        exit(2);
+    }
     return p;
 }
 
@@ -141,7 +150,10 @@ static int cmp_str_ptr(const void *a, const void *b) {
 static char *read_file_text(const char *path, bool required) {
     FILE *f = fopen(path, "rb");
     if (!f) {
-        if (required) { fprintf(stderr, "machc: %s: %s\n", path, strerror(errno)); exit(2); }
+        if (required) {
+            fprintf(stderr, "machc: %s: %s\n", path, strerror(errno));
+            exit(2);
+        }
         return nullptr;
     }
     fseek(f, 0, SEEK_END);
@@ -159,7 +171,10 @@ static char *read_file_text(const char *path, bool required) {
 
 static void write_file_text(const char *path, const char *text) {
     FILE *f = fopen(path, "wb");
-    if (!f) { fprintf(stderr, "machc: %s: %s\n", path, strerror(errno)); exit(2); }
+    if (!f) {
+        fprintf(stderr, "machc: %s: %s\n", path, strerror(errno));
+        exit(2);
+    }
     size_t n = strlen(text);
     if (n > 0 && fwrite(text, 1, n, f) != n) {
         fprintf(stderr, "machc: %s: write failed\n", path);
@@ -209,7 +224,10 @@ static char *trim_comment_and_ws(const char *raw) {
     const char *c = strstr(raw, " #");
     size_t len = c ? (size_t)(c - raw) : strlen(raw);
     const char *a = raw;
-    while (len > 0 && (*a == ' ' || *a == '\t' || *a == '\r')) { ++a; --len; }
+    while (len > 0 && (*a == ' ' || *a == '\t' || *a == '\r')) {
+        ++a;
+        --len;
+    }
     while (len > 0 && (a[len - 1] == ' ' || a[len - 1] == '\t' || a[len - 1] == '\r')) { --len; }
     return xstrndup(a, len);
 }
@@ -233,8 +251,14 @@ static NodeVec parse_block(char **lines, size_t nlines, size_t *idx) {
         size_t line = *idx + 1;
         ++(*idx);
         char *t = trim_comment_and_ws(raw);
-        if (t[0] == '\0' || t[0] == '#') { free(t); continue; }
-        if (strcmp(t, "}") == 0) { free(t); return out; }
+        if (t[0] == '\0' || t[0] == '#') {
+            free(t);
+            continue;
+        }
+        if (strcmp(t, "}") == 0) {
+            free(t);
+            return out;
+        }
         if (strcmp(t, "rust {") == 0) {
             size_t indent = (size_t)(ltrim(raw) - raw);
             Node n = { .line = line };
@@ -295,7 +319,10 @@ static char *str_replace_all(const char *s, const char *from, const char *to) {
     const char *p = s;
     while (true) {
         const char *m = strstr(p, from);
-        if (!m) { sb_puts(&sb, p); break; }
+        if (!m) {
+            sb_puts(&sb, p);
+            break;
+        }
         sb_append(&sb, p, (size_t)(m - p));
         sb_append(&sb, to, tlen);
         p = m + flen;
@@ -324,11 +351,15 @@ static NodeVec expand_nodes(NodeVec nv) {
         if (n->head.len >= 4 && strcmp(n->head.items[0], "for") == 0) {
             char *var = xasprintf("{%s}", n->head.items[1]);
             const char *dots = strstr(n->head.items[3], "..");
-            if (!dots) { fprintf(stderr, "machc: bad for range: %s\n", n->head.items[3]); exit(2); }
+            if (!dots) {
+                fprintf(stderr, "machc: bad for range: %s\n", n->head.items[3]);
+                exit(2);
+            }
             char *sa = xstrndup(n->head.items[3], (size_t)(dots - n->head.items[3]));
             uint64_t a = 0, b = 0;
             if (!parse_num(sa, &a) || !parse_num(dots + 2, &b)) {
-                fprintf(stderr, "machc: bad for range numbers\n"); exit(2);
+                fprintf(stderr, "machc: bad for range numbers\n");
+                exit(2);
             }
             free(sa);
             for (uint64_t v = a; v < b; ++v) {
@@ -405,8 +436,8 @@ static bool parse_num(const char *s, uint64_t *out) {
     char *end = nullptr;
     errno = 0;
     unsigned long long v = (strncmp(clean, "0x", 2) == 0 || strncmp(clean, "0X", 2) == 0)
-        ? strtoull(clean + 2, &end, 16)
-        : strtoull(clean, &end, 10);
+                               ? strtoull(clean + 2, &end, 16)
+                               : strtoull(clean, &end, 10);
     if (errno != 0 || end == clean || *end != '\0') return false;
     *out = (uint64_t)v;
     return true;
@@ -414,22 +445,32 @@ static bool parse_num(const char *s, uint64_t *out) {
 
 static uint64_t must_num(const char *s) {
     uint64_t v = 0;
-    if (!parse_num(s, &v)) { fprintf(stderr, "machc: not a number: %s\n", s); exit(2); }
+    if (!parse_num(s, &v)) {
+        fprintf(stderr, "machc: not a number: %s\n", s);
+        exit(2);
+    }
     return v;
 }
 
 // ---- Model -----------------------------------------------------------------
 
-typedef struct { char *name; uint64_t off; } ClassReg;
-typedef struct { char *name; } ClassParam;
+typedef struct {
+    char *name;
+    uint64_t off;
+} ClassReg;
+typedef struct {
+    char *name;
+} ClassParam;
 
 typedef struct {
     char *name;
     bool opaque;
-    ClassReg *regs; size_t regs_len;
+    ClassReg *regs;
+    size_t regs_len;
     size_t quiets_len;
     char *params_trait;
-    ClassParam *params; size_t params_len;
+    ClassParam *params;
+    size_t params_len;
 } Class;
 
 typedef struct {
@@ -458,9 +499,11 @@ typedef struct {
     uint64_t va;
     char *source;
     bool has_lines;
-    uint64_t *lines; size_t lines_len;
+    uint64_t *lines;
+    size_t lines_len;
     bool lines_unknown;
-    uint64_t *streams; size_t streams_len;
+    uint64_t *streams;
+    size_t streams_len;
 } Instance;
 
 typedef struct {
@@ -474,27 +517,50 @@ typedef struct {
     char *note;
 } Supply;
 
-typedef struct { char *name; uint64_t base; uint64_t size; } Block;
-typedef struct { char *a; char *b; char *note; } Nest;
-typedef struct { char *name; char *why; } Unclaimed;
+typedef struct {
+    char *name;
+    uint64_t base;
+    uint64_t size;
+} Block;
+typedef struct {
+    char *a;
+    char *b;
+    char *note;
+} Nest;
+typedef struct {
+    char *name;
+    char *why;
+} Unclaimed;
 
 typedef struct {
     char *name;
     char *isa;
     uint32_t id_base;
     size_t parents_limit;
-    Block *blocks; size_t blocks_len; size_t blocks_cap;
-    Nest *nests; size_t nests_len; size_t nests_cap;
-    Supply *supplies; size_t supplies_len; size_t supplies_cap;
-    Instance *instances; size_t instances_len; size_t instances_cap;
-    Class *classes; size_t classes_len; size_t classes_cap;
+    Block *blocks;
+    size_t blocks_len;
+    size_t blocks_cap;
+    Nest *nests;
+    size_t nests_len;
+    size_t nests_cap;
+    Supply *supplies;
+    size_t supplies_len;
+    size_t supplies_cap;
+    Instance *instances;
+    size_t instances_len;
+    size_t instances_cap;
+    Class *classes;
+    size_t classes_len;
+    size_t classes_cap;
     NodeVec domains;
     StrVec idle;
     StrVec timers;
     StrVec lines_critical;
     size_t glue_lines;
     bool complete;
-    Unclaimed *unclaimed; size_t unclaimed_len; size_t unclaimed_cap;
+    Unclaimed *unclaimed;
+    size_t unclaimed_len;
+    size_t unclaimed_cap;
 } Chip;
 
 static Class class_of(const Node *n) {
@@ -539,7 +605,10 @@ static Chip read_chip(const NodeVec *nodes, const char *maps_dir) {
             break;
         }
     }
-    if (!top) { fprintf(stderr, "machc: no machine block\n"); exit(2); }
+    if (!top) {
+        fprintf(stderr, "machc: no machine block\n");
+        exit(2);
+    }
     Chip c = { .name = xstrdup(top->head.items[1]), .parents_limit = 8 };
 
     char *map_path = xasprintf("%s/%s.map", maps_dir, c.name);
@@ -588,13 +657,26 @@ static Chip read_chip(const NodeVec *nodes, const char *maps_dir) {
             c.unclaimed[c.unclaimed_len++] = (Unclaimed){ xstrdup(h->items[1]), sv_join(h, 2, " ") };
         } else if (strcmp(h0, "supply") == 0) {
             Supply s = { .name = xstrdup(h->items[1]), .line = k->line, .kind = xstrdup(h->items[2]) };
-            for (size_t j = 3; j < h->len; ) {
-                if (strcmp(h->items[j], "root") == 0) { s.root = true; j += 1; }
-                else if (strcmp(h->items[j], "by") == 0) { s.by = xstrdup(h->items[j + 1]); j += 2; }
-                else if (strcmp(h->items[j], "under") == 0) { sv_push(&s.under, xstrdup(h->items[j + 1])); j += 2; }
-                else if (strcmp(h->items[j], "through") == 0) { sv_push(&s.through, xstrdup(h->items[j + 1])); j += 2; }
-                else if (strcmp(h->items[j], "note") == 0) { s.note = sv_join(h, j + 1, " "); j = h->len; }
-                else { fprintf(stderr, "machc: line %zu: unknown in supply: %s\n", k->line, h->items[j]); exit(2); }
+            for (size_t j = 3; j < h->len;) {
+                if (strcmp(h->items[j], "root") == 0) {
+                    s.root = true;
+                    j += 1;
+                } else if (strcmp(h->items[j], "by") == 0) {
+                    s.by = xstrdup(h->items[j + 1]);
+                    j += 2;
+                } else if (strcmp(h->items[j], "under") == 0) {
+                    sv_push(&s.under, xstrdup(h->items[j + 1]));
+                    j += 2;
+                } else if (strcmp(h->items[j], "through") == 0) {
+                    sv_push(&s.through, xstrdup(h->items[j + 1]));
+                    j += 2;
+                } else if (strcmp(h->items[j], "note") == 0) {
+                    s.note = sv_join(h, j + 1, " ");
+                    j = h->len;
+                } else {
+                    fprintf(stderr, "machc: line %zu: unknown in supply: %s\n", k->line, h->items[j]);
+                    exit(2);
+                }
             }
             if (c.supplies_len == c.supplies_cap) {
                 c.supplies_cap = c.supplies_cap ? c.supplies_cap * 2 : 16;
@@ -606,47 +688,60 @@ static Chip read_chip(const NodeVec *nodes, const char *maps_dir) {
             for (size_t j = 2; j < h->len; j += 2) {
                 if (strcmp(h->items[j], "class") == 0) x.cls = xstrdup(h->items[j + 1]);
                 else if (strcmp(h->items[j], "type") == 0) x.ty = xstrdup(h->items[j + 1]);
-                else { fprintf(stderr, "machc: line %zu: unknown in instance: %s\n", k->line, h->items[j]); exit(2); }
+                else {
+                    fprintf(stderr, "machc: line %zu: unknown in instance: %s\n", k->line, h->items[j]);
+                    exit(2);
+                }
             }
             for (size_t a = 0; a < k->kids.len; ++a) {
                 const StrVec *f = &k->kids.items[a].head;
                 const char *f0 = f->items[0];
-                if (strcmp(f0, "regs") == 0) { x.base = must_num(f->items[1]); x.size = must_num(f->items[2]); }
-                else if (strcmp(f0, "needs") == 0) { for (size_t j = 1; j < f->len; ++j) sv_push(&x.needs, xstrdup(f->items[j])); }
-                else if (strcmp(f0, "domain") == 0) { x.domain = xstrdup(f->items[1]); }
-                else if (strcmp(f0, "master") == 0) {
+                if (strcmp(f0, "regs") == 0) {
+                    x.base = must_num(f->items[1]);
+                    x.size = must_num(f->items[2]);
+                } else if (strcmp(f0, "needs") == 0) {
+                    for (size_t j = 1; j < f->len; ++j) sv_push(&x.needs, xstrdup(f->items[j]));
+                } else if (strcmp(f0, "domain") == 0) {
+                    x.domain = xstrdup(f->items[1]);
+                } else if (strcmp(f0, "master") == 0) {
                     x.master = xstrdup(f->items[1]);
                     for (size_t j = 2; j < f->len; j += 2) {
                         if (strcmp(f->items[j], "via") == 0) x.via = xstrdup(f->items[j + 1]);
                         else if (strcmp(f->items[j], "tables") == 0) x.tables = xstrdup(f->items[j + 1]);
                     }
-                }
-                else if (strcmp(f0, "translator") == 0) x.translator = true;
+                } else if (strcmp(f0, "translator") == 0) x.translator = true;
                 else if (strcmp(f0, "group") == 0) x.group = true;
                 else if (strcmp(f0, "sees") == 0) {
                     size_t at = f->len;
                     for (size_t j = 1; j < f->len; ++j) {
-                        if (strcmp(f->items[j], "observed") == 0) { at = j; break; }
+                        if (strcmp(f->items[j], "observed") == 0) {
+                            at = j;
+                            break;
+                        }
                     }
                     for (size_t j = 1; j < at; ++j) sv_push(&x.sees, xstrdup(f->items[j]));
                     if (at < f->len) x.observed = sv_join(f, at + 1, " ");
-                }
-                else if (strcmp(f0, "snoops") == 0) x.snoops = true;
+                } else if (strcmp(f0, "snoops") == 0) x.snoops = true;
                 else if (strcmp(f0, "within") == 0) x.within = xstrdup(f->items[1]);
-                else if (strcmp(f0, "addr-or") == 0) { x.has_addr_or = true; x.addr_or = must_num(f->items[1]); }
-                else if (strcmp(f0, "param") == 0) { sv_push(&x.param_names, xstrdup(f->items[1])); sv_push(&x.param_vals, xstrdup(f->items[2])); }
-                else if (strcmp(f0, "source") == 0) { x.source = sv_join(f, 1, " "); }
-                else if (strcmp(f0, "lines") == 0) {
+                else if (strcmp(f0, "addr-or") == 0) {
+                    x.has_addr_or = true;
+                    x.addr_or = must_num(f->items[1]);
+                } else if (strcmp(f0, "param") == 0) {
+                    sv_push(&x.param_names, xstrdup(f->items[1]));
+                    sv_push(&x.param_vals, xstrdup(f->items[2]));
+                } else if (strcmp(f0, "source") == 0) {
+                    x.source = sv_join(f, 1, " ");
+                } else if (strcmp(f0, "lines") == 0) {
                     x.has_lines = true;
-                    if (strcmp(f->items[1], "none") == 0) { /* empty */ }
-                    else if (strcmp(f->items[1], "unknown") == 0) { x.lines_unknown = true; }
-                    else {
+                    if (strcmp(f->items[1], "none") == 0) { /* empty */
+                    } else if (strcmp(f->items[1], "unknown") == 0) {
+                        x.lines_unknown = true;
+                    } else {
                         x.lines_len = f->len - 1;
                         x.lines = xmalloc(x.lines_len * sizeof(uint64_t));
                         for (size_t j = 0; j < x.lines_len; ++j) x.lines[j] = must_num(f->items[1 + j]);
                     }
-                }
-                else if (strcmp(f0, "streams") == 0) {
+                } else if (strcmp(f0, "streams") == 0) {
                     x.streams_len = f->len - 1;
                     x.streams = xmalloc(x.streams_len * sizeof(uint64_t));
                     for (size_t j = 0; j < x.streams_len; ++j) x.streams[j] = must_num(f->items[1 + j]);
@@ -854,10 +949,10 @@ static GrantVec *all_grants(const Chip *c) {
             if (p && strcmp(p, d->head.items[1]) == 0) {
                 ++slot;
                 gv_push(&all[di], (GrantRec){
-                    .slot = slot,
-                    .kind = GK_CHILD,
-                    .target = xstrdup(c->domains.items[ci].head.items[1]),
-                });
+                                      .slot = slot,
+                                      .kind = GK_CHILD,
+                                      .target = xstrdup(c->domains.items[ci].head.items[1]),
+                                  });
             }
         }
     }
@@ -1066,7 +1161,8 @@ static StrVec check_chip(const Chip *c, const Class *classes, size_t nclasses) {
             for (size_t k = 0; k < c->nests_len; ++k) {
                 if ((strcmp(c->nests[k].a, a->name) == 0 && strcmp(c->nests[k].b, b->name) == 0) ||
                     (strcmp(c->nests[k].a, b->name) == 0 && strcmp(c->nests[k].b, a->name) == 0)) {
-                    nested = true; break;
+                    nested = true;
+                    break;
                 }
             }
             if (nested) continue;
@@ -1085,7 +1181,10 @@ static StrVec check_chip(const Chip *c, const Class *classes, size_t nclasses) {
             if (!chip_claim(c, &c->blocks[i])) {
                 bool uncl = false;
                 for (size_t j = 0; j < c->unclaimed_len; ++j) {
-                    if (strcmp(c->unclaimed[j].name, c->blocks[i].name) == 0) { uncl = true; break; }
+                    if (strcmp(c->unclaimed[j].name, c->blocks[i].name) == 0) {
+                        uncl = true;
+                        break;
+                    }
                 }
                 if (!uncl) sv_push(&errs, xasprintf("block %s isn't claimed", c->blocks[i].name));
             }
@@ -1093,7 +1192,10 @@ static StrVec check_chip(const Chip *c, const Class *classes, size_t nclasses) {
         for (size_t i = 0; i < c->unclaimed_len; ++i) {
             const Block *b = nullptr;
             for (size_t j = 0; j < c->blocks_len; ++j) {
-                if (strcmp(c->blocks[j].name, c->unclaimed[i].name) == 0) { b = &c->blocks[j]; break; }
+                if (strcmp(c->blocks[j].name, c->unclaimed[i].name) == 0) {
+                    b = &c->blocks[j];
+                    break;
+                }
             }
             if (!b) {
                 sv_push(&errs, xasprintf("unclaimed %s: no such block", c->unclaimed[i].name));
@@ -1116,7 +1218,10 @@ static StrVec check_chip(const Chip *c, const Class *classes, size_t nclasses) {
             if (x->domain) {
                 bool found = false;
                 for (size_t j = 0; j < c->domains.len; ++j) {
-                    if (strcmp(c->domains.items[j].head.items[1], x->domain) == 0) { found = true; break; }
+                    if (strcmp(c->domains.items[j].head.items[1], x->domain) == 0) {
+                        found = true;
+                        break;
+                    }
                 }
                 if (!found) sv_push(&errs, xasprintf("instance %s: no domain %s", x->name, x->domain));
             }
@@ -1149,13 +1254,21 @@ static StrVec check_chip(const Chip *c, const Class *classes, size_t nclasses) {
             bool dup = false;
             const char *other = nullptr;
             for (size_t lj = 0; lj < li; ++lj) {
-                if (x->lines[lj] == l) { dup = true; other = x->name; break; }
+                if (x->lines[lj] == l) {
+                    dup = true;
+                    other = x->name;
+                    break;
+                }
             }
             if (!dup) {
                 for (size_t pi = 0; pi < i && !dup; ++pi) {
                     const Instance *y = &c->instances[pi];
                     for (size_t lj = 0; lj < y->lines_len; ++lj) {
-                        if (y->lines[lj] == l) { dup = true; other = y->name; break; }
+                        if (y->lines[lj] == l) {
+                            dup = true;
+                            other = y->name;
+                            break;
+                        }
                     }
                 }
             }
@@ -1175,7 +1288,11 @@ static StrVec check_chip(const Chip *c, const Class *classes, size_t nclasses) {
             bool dup = false;
             const char *other = nullptr;
             for (size_t sj = 0; sj < si; ++sj) {
-                if (x->streams[sj] == s) { dup = true; other = x->name; break; }
+                if (x->streams[sj] == s) {
+                    dup = true;
+                    other = x->name;
+                    break;
+                }
             }
             if (!dup) {
                 for (size_t pi = 0; pi < i && !dup; ++pi) {
@@ -1183,7 +1300,11 @@ static StrVec check_chip(const Chip *c, const Class *classes, size_t nclasses) {
                     const char *yv = y->via ? y->via : "";
                     if (strcmp(xv, yv) != 0) continue;
                     for (size_t sj = 0; sj < y->streams_len; ++sj) {
-                        if (y->streams[sj] == s) { dup = true; other = y->name; break; }
+                        if (y->streams[sj] == s) {
+                            dup = true;
+                            other = y->name;
+                            break;
+                        }
                     }
                 }
             }
@@ -1330,7 +1451,10 @@ static StrVec check_chip(const Chip *c, const Class *classes, size_t nclasses) {
             }
             const Node *up = nullptr;
             for (size_t j = 0; j < c->domains.len; ++j) {
-                if (strcmp(c->domains.items[j].head.items[1], p) == 0) { up = &c->domains.items[j]; break; }
+                if (strcmp(c->domains.items[j].head.items[1], p) == 0) {
+                    up = &c->domains.items[j];
+                    break;
+                }
             }
             if (!up) {
                 sv_push(&errs, xasprintf("line %zu: %s is under %s, which isn't a domain", d->line, d->head.items[1], p));
@@ -1347,7 +1471,10 @@ static StrVec check_chip(const Chip *c, const Class *classes, size_t nclasses) {
                 if (!ap) break;
                 const Node *next_up = nullptr;
                 for (size_t j = 0; j < c->domains.len; ++j) {
-                    if (strcmp(c->domains.items[j].head.items[1], ap) == 0) { next_up = &c->domains.items[j]; break; }
+                    if (strcmp(c->domains.items[j].head.items[1], ap) == 0) {
+                        next_up = &c->domains.items[j];
+                        break;
+                    }
                 }
                 if (!next_up) break;
                 ++depth;
@@ -1560,9 +1687,9 @@ static char *emit_manifest_c(const Chip *c) {
         sb_puts(&o, "static const ManSupply MAN_SUPPLIES[] = {\n");
         for (size_t i = 0; i < c->supplies_len; ++i) {
             const Supply *s = &c->supplies[i];
-            const char *kind = strcmp(s->kind, "power") == 0 ? "MAN_KIND_POWER"
-                             : strcmp(s->kind, "clock") == 0 ? "MAN_KIND_CLOCK"
-                             : "MAN_KIND_RESET";
+            const char *kind = strcmp(s->kind, "power") == 0   ? "MAN_KIND_POWER"
+                               : strcmp(s->kind, "clock") == 0 ? "MAN_KIND_CLOCK"
+                                                               : "MAN_KIND_RESET";
             sb_printf(&o, "    { .name = \"%s\", .kind = %s, .by = ", s->name, kind);
             if (!s->root && s->by) sb_printf(&o, "%zu", index_domain(c, order, norder, s->by));
             else sb_puts(&o, "MAN_NONE");
@@ -1634,12 +1761,14 @@ static char *emit_manifest_c(const Chip *c) {
                 case GK_BUFFER: sb_printf(&o, "{ .kind = MAN_WHAT_BUFFER, .buffer = { .words = %" PRIu64 "ULL, .va = 0x%" PRIx64 "ULL } }", g->a, g->b); break;
                 case GK_RING: sb_printf(&o, "{ .kind = MAN_WHAT_RING, .ring = { .entries = %" PRIu64 "ULL, .va = 0x%" PRIx64 "ULL } }", g->a, g->b); break;
                 case GK_CLIENT: {
-                    size_t ei = 0; while (ei < eps.len && strcmp(eps.items[ei], g->target) != 0) ++ei;
+                    size_t ei = 0;
+                    while (ei < eps.len && strcmp(eps.items[ei], g->target) != 0) ++ei;
                     sb_printf(&o, "{ .kind = MAN_WHAT_CLIENT, .client = %zu }", ei);
                     break;
                 }
                 case GK_SERVER: {
-                    size_t ei = 0; while (ei < eps.len && strcmp(eps.items[ei], g->target) != 0) ++ei;
+                    size_t ei = 0;
+                    while (ei < eps.len && strcmp(eps.items[ei], g->target) != 0) ++ei;
                     sb_printf(&o, "{ .kind = MAN_WHAT_SERVER, .server = %zu }", ei);
                     break;
                 }

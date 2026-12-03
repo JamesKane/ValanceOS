@@ -13,8 +13,7 @@ __asm__(
     "    mov sp, x1\n"
     "    bl kmain\n"
     "1:  wfe\n"
-    "    b 1b\n"
-);
+    "    b 1b\n");
 
 // Compiler-generated freestanding helpers.
 // The compiler emits calls to these, and nothing else declares them.
@@ -38,8 +37,11 @@ void *memset(void *dst, int c, size_t n) {
 void *memmove(void *dst, const void *src, size_t n) {
     uint8_t *d = dst;
     const uint8_t *s = src;
-    if (d < s) { for (size_t i = 0; i < n; ++i) d[i] = s[i]; }
-    else { for (size_t i = n; i > 0; --i) d[i - 1] = s[i - 1]; }
+    if (d < s) {
+        for (size_t i = 0; i < n; ++i) d[i] = s[i];
+    } else {
+        for (size_t i = n; i > 0; --i) d[i - 1] = s[i - 1];
+    }
     return dst;
 }
 
@@ -74,9 +76,9 @@ static void field(const char *name, uint64_t v) {
 [[noreturn]] static void power_off(uint64_t level) {
     register uint64_t x0 __asm__("x0") = 0x8400'0008ULL;
     if (level == 2) {
-        __asm__ volatile("smc #0" :: "r"(x0));
+        __asm__ volatile("smc #0" ::"r"(x0));
     } else {
-        __asm__ volatile("hvc #0" :: "r"(x0));
+        __asm__ volatile("hvc #0" ::"r"(x0));
     }
     while (true) __asm__ volatile("wfe");
 }

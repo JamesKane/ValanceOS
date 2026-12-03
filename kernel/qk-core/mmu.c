@@ -20,10 +20,10 @@ uint64_t qk_mmu_entry(uint64_t pa, enum QkAccess a) {
     case QK_ACCESS_KERNEL_RX: flags = AP_RO | UXN; break;
     case QK_ACCESS_KERNEL_RO: flags = AP_RO | UXN | PXN; break;
     case QK_ACCESS_KERNEL_RW: flags = UXN | PXN; break;
-    case QK_ACCESS_DEVICE:    flags = ATTR_DEVICE | UXN | PXN; break;
-    case QK_ACCESS_USER_RX:   flags = AP_EL0 | AP_RO | PXN; break;
-    case QK_ACCESS_USER_RO:   flags = AP_EL0 | AP_RO | UXN | PXN; break;
-    case QK_ACCESS_USER_RW:   flags = AP_EL0 | UXN | PXN; break;
+    case QK_ACCESS_DEVICE: flags = ATTR_DEVICE | UXN | PXN; break;
+    case QK_ACCESS_USER_RX: flags = AP_EL0 | AP_RO | PXN; break;
+    case QK_ACCESS_USER_RO: flags = AP_EL0 | AP_RO | UXN | PXN; break;
+    case QK_ACCESS_USER_RW: flags = AP_EL0 | UXN | PXN; break;
     }
     return pa | flags | VALID | PAGE_BIT | AF | (a == QK_ACCESS_DEVICE ? 0ULL : INNER);
 }

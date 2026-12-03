@@ -29,7 +29,10 @@ static bool find_object(const VcSession *s, uint64_t id, size_t *out_idx) {
         size_t mid = lo + (hi - lo) / 2;
         if (s->objects[mid].id < id) lo = mid + 1;
         else if (s->objects[mid].id > id) hi = mid;
-        else { *out_idx = mid; return true; }
+        else {
+            *out_idx = mid;
+            return true;
+        }
     }
     *out_idx = lo;
     return false;
@@ -193,8 +196,14 @@ static VcErr enqueue2(VcSession *s, enum VcEntryKind kind, enum VcClass cls,
         ent->bytes[pos++] = (uint8_t)(r >> 16);
         ent->bytes[pos++] = (uint8_t)(r >> 24);
     }
-    if (head_len > 0) { memcpy(ent->bytes + pos, head, head_len); pos += head_len; }
-    if (body_len > 0) { memcpy(ent->bytes + pos, body, body_len); pos += body_len; }
+    if (head_len > 0) {
+        memcpy(ent->bytes + pos, head, head_len);
+        pos += head_len;
+    }
+    if (body_len > 0) {
+        memcpy(ent->bytes + pos, body, body_len);
+        pos += body_len;
+    }
     ent->len = pos;
 
     order_push(s, idx);
@@ -370,7 +379,9 @@ VcErr vc_session_flush(VcSession *s) {
         switch (ent->kind) {
         case VC_ENT_RELIABLE: --s->queued_reliable; break;
         case VC_ENT_COALESCED: --s->queued_coalesced; break;
-        case VC_ENT_REPLY: if (s->owed > 0) --s->owed; break;
+        case VC_ENT_REPLY:
+            if (s->owed > 0) --s->owed;
+            break;
         }
         s->free_stack[s->free_len++] = slot;
     }
@@ -396,7 +407,10 @@ static enum VcViolation rx_fill(VcSession *s, bool *complete) {
         VcCell c = {};
         enum VcViolation v = s->ring.pop(s->ring.ctx, &has, &c);
         if (v != VC_VIOL_NONE) return v;
-        if (!has) { *complete = false; return VC_VIOL_NONE; }
+        if (!has) {
+            *complete = false;
+            return VC_VIOL_NONE;
+        }
         uint8_t b[VC_CELL_BYTES];
         vc_unpack_cell(&c, b);
         if (s->rx_len == 0) {
@@ -407,7 +421,10 @@ static enum VcViolation rx_fill(VcSession *s, bool *complete) {
         }
         memcpy(s->rx + s->rx_len, b, VC_CELL_BYTES);
         s->rx_len += VC_CELL_BYTES;
-        if (s->rx_len >= s->rx_need) { *complete = true; return VC_VIOL_NONE; }
+        if (s->rx_len >= s->rx_need) {
+            *complete = true;
+            return VC_VIOL_NONE;
+        }
     }
 }
 
@@ -418,7 +435,11 @@ VcErr vc_session_next(VcSession *s, VcEvent *out) {
 
     VcHeader h = {};
     while (true) {
-        if (s->rx_done) { s->rx_len = 0; s->rx_need = 0; s->rx_done = false; }
+        if (s->rx_done) {
+            s->rx_len = 0;
+            s->rx_need = 0;
+            s->rx_done = false;
+        }
         s->discarding = false;
         bool complete = false;
         enum VcViolation v = rx_fill(s, &complete);
@@ -433,7 +454,10 @@ VcErr vc_session_next(VcSession *s, VcEvent *out) {
         if (h.opcode == VC_OP_REPLY) {
             size_t found = s->pending_len;
             for (size_t i = 0; i < s->pending_len; ++i) {
-                if (s->pending[i] == h.call) { found = i; break; }
+                if (s->pending[i] == h.call) {
+                    found = i;
+                    break;
+                }
             }
             if (found == s->pending_len || body_len < 2) return err_closed(session_close(s, VC_VIOL_INVALID));
             s->pending[found] = s->pending[--s->pending_len];
@@ -506,8 +530,10 @@ VcErr vc_session_next(VcSession *s, VcEvent *out) {
             .kind = VC_EV_REPLY,
             .call = h.call,
             .status_or_reason = (uint16_t)((uint16_t)body[0] | ((uint16_t)body[1] << 8)),
-            .refs = refs, .refs_len = (size_t)h.refs * 4,
-            .body = body + 2, .body_len = body_len - 2,
+            .refs = refs,
+            .refs_len = (size_t)h.refs * 4,
+            .body = body + 2,
+            .body_len = body_len - 2,
         };
     } else if (h.opcode == VC_OP_FAILED) {
         *out = (VcEvent){
@@ -524,9 +550,14 @@ VcErr vc_session_next(VcSession *s, VcEvent *out) {
     } else {
         *out = (VcEvent){
             .kind = VC_EV_REQUEST,
-            .object = h.object, .call = h.call, .opcode = h.opcode, .cls = h.cls,
-            .refs = refs, .refs_len = (size_t)h.refs * 4,
-            .body = body, .body_len = body_len,
+            .object = h.object,
+            .call = h.call,
+            .opcode = h.opcode,
+            .cls = h.cls,
+            .refs = refs,
+            .refs_len = (size_t)h.refs * 4,
+            .body = body,
+            .body_len = body_len,
         };
     }
     return err_ok();

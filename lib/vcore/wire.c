@@ -3,13 +3,16 @@
 #include "wire.h"
 
 static inline void put_u16(uint8_t *p, uint16_t v) {
-    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8);
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
 }
 static inline void put_u32(uint8_t *p, uint32_t v) {
-    put_u16(p, (uint16_t)v); put_u16(p + 2, (uint16_t)(v >> 16));
+    put_u16(p, (uint16_t)v);
+    put_u16(p + 2, (uint16_t)(v >> 16));
 }
 static inline void put_u64(uint8_t *p, uint64_t v) {
-    put_u32(p, (uint32_t)v); put_u32(p + 4, (uint32_t)(v >> 32));
+    put_u32(p, (uint32_t)v);
+    put_u32(p + 4, (uint32_t)(v >> 32));
 }
 static inline uint16_t get_u16(const uint8_t *p) {
     return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));

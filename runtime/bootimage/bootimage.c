@@ -103,7 +103,7 @@ const uint8_t *bi_image_payload(const BiImage *img, const BiSegment *seg, size_t
 }
 
 enum BiBad bi_image_parse(const uint8_t *bytes, size_t len, BiImage *out) {
-    static constexpr uint8_t MAGIC[4] = {'V', 'I', 'M', 'G'};
+    static constexpr uint8_t MAGIC[4] = { 'V', 'I', 'M', 'G' };
     if (len < BI_IMAGE_HEADER) return BI_BAD_SHORT;
     if (!bytes_eq(bytes, MAGIC, 4)) return BI_BAD_MAGIC;
     if (u32_at(bytes, 4) != BI_VERSION) return BI_BAD_VERSION;
@@ -156,7 +156,7 @@ enum BiBad bi_image_parse(const uint8_t *bytes, size_t len, BiImage *out) {
 }
 
 enum BiBad bi_bundle_parse(const uint8_t *bytes, size_t len, BiBundle *out) {
-    static constexpr uint8_t MAGIC[4] = {'V', 'B', 'N', 'D'};
+    static constexpr uint8_t MAGIC[4] = { 'V', 'B', 'N', 'D' };
     if (len < BI_BUNDLE_HEADER) return BI_BAD_SHORT;
     if (!bytes_eq(bytes, MAGIC, 4)) return BI_BAD_MAGIC;
     if (u32_at(bytes, 4) != BI_VERSION) return BI_BAD_VERSION;

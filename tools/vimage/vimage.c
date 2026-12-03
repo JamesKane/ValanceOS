@@ -67,12 +67,21 @@ static uint8_t *read_file_all(const char *path, size_t *out_len) {
         fprintf(stderr, "vimage: %s: %s\n", path, strerror(errno));
         return nullptr;
     }
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return nullptr; }
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return nullptr;
+    }
     long sz = ftell(f);
-    if (sz < 0) { fclose(f); return nullptr; }
+    if (sz < 0) {
+        fclose(f);
+        return nullptr;
+    }
     rewind(f);
     uint8_t *buf = malloc((size_t)sz + 1);
-    if (!buf) { fclose(f); return nullptr; }
+    if (!buf) {
+        fclose(f);
+        return nullptr;
+    }
     if (sz > 0 && fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
         free(buf);
         fclose(f);
@@ -104,7 +113,9 @@ static bool pack_elf(const char *path, uint64_t stack, uint8_t **out_buf, size_t
     uint8_t *b = read_file_all(path, &len);
     if (!b) return false;
 
-    if (len < 4 || memcmp(b, "\x7f""ELF", 4) != 0) {
+    if (len < 4 || memcmp(b, "\x7f"
+                             "ELF",
+                          4) != 0) {
         fprintf(stderr, "vimage: %s: not ELF\n", path);
         free(b);
         return false;
@@ -181,7 +192,10 @@ static bool pack_elf(const char *path, uint64_t stack, uint8_t **out_buf, size_t
         uint64_t lead = va % BI_PAGE;
         size_t dlen = (size_t)(lead + filesz);
         uint8_t *data = calloc(1, dlen ? dlen : 1);
-        if (!data) { ok = false; break; }
+        if (!data) {
+            ok = false;
+            break;
+        }
         if (filesz > 0) memcpy(data + (size_t)lead, b + (size_t)off, (size_t)filesz);
         uint32_t flags = ((pf & 4u) ? BI_READ : 0u) |
                          ((pf & 2u) ? BI_WRITE : 0u) |
