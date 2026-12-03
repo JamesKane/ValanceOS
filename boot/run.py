@@ -7,11 +7,10 @@ import os, re, shutil, subprocess, sys, tempfile
 ROOT = os.getcwd()
 FIRMWARE = "/usr/share/edk2/aarch64/QEMU_EFI.fd"
 sh = lambda c, **k: subprocess.run(c, shell=True, check=True, **k)
-sh("cargo build -q -p vimage")
-sh("cargo build -q --release --target aarch64-unknown-uefi", cwd="boot/loader")
-sh("cargo build -q --release", cwd="boot/testkernel")
-LOADER = "boot/loader/target/aarch64-unknown-uefi/release/loader.efi"
-KERNEL = "boot/testkernel/target/aarch64-unknown-none/release/testkernel"
+sh("make -s vimage loader testkernel")
+LOADER = "build/boot/loader.efi"
+KERNEL = "build/boot/testkernel"
+VIMAGE = "build/vimage"
 work = tempfile.mkdtemp()
 
 def esp(name, make):
@@ -20,7 +19,7 @@ def esp(name, make):
     shutil.copy(LOADER, d + "/EFI/BOOT/BOOTAA64.EFI")
     make(d + "/valance/boot.img")
     return d
-def good(p): sh(f"target/debug/vimage virt {p} kernel={KERNEL}:65536")
+def good(p): sh(f"{VIMAGE} virt {p} kernel={KERNEL}:65536")
 def boot(d, cpu="max", el2=False, rng=True, timeout=120):
     out = d + ".serial"
     m = "virt,virtualization=on" if el2 else "virt"
@@ -75,7 +74,7 @@ def corrupt(p):
     open(p, "wb").write(b)
 t = boot(esp("corrupt", corrupt), timeout=45)
 check("a damaged image is refused", "the boot image is damaged" in t and "VALANCE-KERNEL" not in t, t)
-def nokernel(p): sh(f"target/debug/vimage virt {p} other={KERNEL}:65536")
+def nokernel(p): sh(f"{VIMAGE} virt {p} other={KERNEL}:65536")
 t = boot(esp("nokernel", nokernel), timeout=45)
 check("an image with no kernel is refused", "the boot image has no kernel" in t and "VALANCE-KERNEL" not in t, t)
 t = boot(esp("noimage", lambda p: None), timeout=45)

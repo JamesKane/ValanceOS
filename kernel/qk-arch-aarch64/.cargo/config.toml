@@ -1,6 +1,0 @@
-[build]
-target = "aarch64-unknown-none"
-
-[target.aarch64-unknown-none]
-rustflags = ["-C", "relocation-model=static", "-C", "link-arg=--image-base=0x48000000",
-             "-C", "link-arg=-zmax-page-size=4096", "-C", "link-arg=-zseparate-loadable-segments", "-C", "link-arg=--entry=_start"]

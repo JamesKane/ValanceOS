@@ -1,4 +1,5 @@
 # Build output. Everything here can be made again.
+build/
 target/
 experiments/shape/out/
 __pycache__/

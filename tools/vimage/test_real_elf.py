@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Integration test for C23 vimage against a real AArch64 ELF compiled by Clang."""
+import os, subprocess, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+VIMAGE = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build/vimage"
+
+PROGRAM = r"""
+#include <stdint.h>
+static const uint32_t TABLE[4] = {0xdeadbeefu, 2, 3, 4};
+static volatile uint32_t COUNTER = 7;
+static volatile uint8_t SPACE[20000];
+uint32_t _start(void) {
+    COUNTER = COUNTER + TABLE[1];
+    SPACE[0] = 1;
+    return COUNTER;
+}
+"""
+
+def build_elf(d: Path, name: str, extra=()):
+    src = d / "p.c"
+    src.write_text(PROGRAM)
+    obj = d / f"{name}.o"
+    out = d / name
+    subprocess.run([
+        "clang", "--target=aarch64-none-elf", "-std=c23", "-ffreestanding",
+        "-fno-pic", "-fno-pie", "-fno-stack-protector", "-O1",
+        "-c", str(src), "-o", str(obj),
+    ], check=True)
+    subprocess.run([
+        "ld.lld", "-nostdlib", "-static", "-z", "max-page-size=4096",
+        "-z", "separate-loadable-segments", "--entry=_start", *extra,
+        str(obj), "-o", str(out),
+    ], check=True)
+    return out
+
+def run_vimage(*args):
+    return subprocess.run([str(VIMAGE), *args], capture_output=True, text=True)
+
+with tempfile.TemporaryDirectory() as td:
+    d = Path(td)
+    elf = build_elf(d, "p")
+    out = d / "sky1.img"
+    r = run_vimage("sky1", str(out), f"drv_dpu={elf}:32768")
+    assert r.returncode == 0, r.stderr
+
+    again = d / "again.img"
+    r2 = run_vimage("sky1", str(again), f"drv_dpu={elf}:32768")
+    assert r2.returncode == 0, r2.stderr
+    assert out.read_bytes() == again.read_bytes(), "not reproducible"
+
+    b = out.read_bytes()
+    assert len(b) < 100_000
+    import hashlib
+    assert hashlib.sha256(b[40:]).digest() == b[8:40], "digest mismatch"
+
+    l = run_vimage("--list", str(out))
+    assert l.returncode == 0 and "chip sky1, 1 images" in l.stdout and "r-x" in l.stdout, l.stdout
+
+    # Refusals
+    raw = elf.read_bytes()
+    phoff = int.from_bytes(raw[32:40], "little")
+    phsize = int.from_bytes(raw[54:56], "little")
+    phnum = int.from_bytes(raw[56:58], "little")
+    kinds = [int.from_bytes(raw[phoff + i * phsize:phoff + i * phsize + 4], "little") for i in range(phnum)]
+    text = next(i for i, k in enumerate(kinds) if k == 1 and (raw[phoff + i * phsize + 4] & 1))
+    other = next((i for i, k in enumerate(kinds) if k != 1), None)
+
+    def try_patched(at, val):
+        mut = bytearray(raw)
+        mut[at:at + len(val)] = val
+        p = d / "patched"
+        p.write_bytes(mut)
+        res = run_vimage("sky1", str(d / "no.img"), f"x={p}")
+        assert res.returncode != 0
+        return res.stderr
+
+    assert "not a static executable" in try_patched(16, bytes([3, 0]))
+    assert "not aarch64" in try_patched(18, bytes([62, 0]))
+    assert "not 64-bit" in try_patched(4, bytes([1]))
+    if other is not None:
+        assert "V-17" in try_patched(phoff + other * phsize, bytes([2, 0, 0, 0]))
+        assert "V-17" in try_patched(phoff + other * phsize, bytes([3, 0, 0, 0]))
+        assert "Q-18" in try_patched(phoff + other * phsize, bytes([7, 0, 0, 0]))
+    assert "Flags" in try_patched(phoff + text * phsize + 4, bytes([7, 0, 0, 0]))
+
+    high = build_elf(d, "high", extra=("--image-base=0x400000000",))
+    res = run_vimage("sky1", str(d / "no.img"), f"x={high}")
+    assert res.returncode != 0 and "NotUser" in res.stderr, res.stderr
+
+    junk = d / "junk"
+    junk.write_text("#!/bin/sh\n")
+    res = run_vimage("sky1", str(d / "no.img"), f"x={junk}")
+    assert res.returncode != 0 and "not ELF" in res.stderr
+
+    cut = d / "cut"
+    cut.write_bytes(raw[:70])
+    res = run_vimage("sky1", str(d / "no.img"), f"x={cut}")
+    assert res.returncode != 0 and "cut short" in res.stderr
+
+print("vimage: all real_elf tests passed")

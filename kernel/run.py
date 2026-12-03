@@ -26,29 +26,58 @@ WANT = [
 # CPU too, and a guest can't tell. So this is the kernel's count, with room for that.
 STOPPED = 10
 
-sh("cargo build -q -p vimage")
-sh(f"rustc --edition 2024 -O -o {work}/machc tools/machc/machc.rs")
-sh(f"{work}/machc machine {work}/gen")
-env = dict(os.environ, QK_MANIFEST=f"{work}/gen/virt_manifest.rs", QK_SPOIL="1")
-sh("touch src/main.rs && cargo build -q --release", cwd="kernel/qk-arch-aarch64", env=env)
-sh("cargo build -q --release --target aarch64-unknown-uefi", cwd="boot/loader")
-LOADER = "boot/loader/target/aarch64-unknown-uefi/release/loader.efi"
-KERNEL = "kernel/qk-arch-aarch64/target/aarch64-unknown-none/release/qk"
+sh("make -s vimage machc loader")
+sh(f"build/machc machine {work}/gen")
+
+KERN_FLAGS = (
+    "--target=aarch64-none-elf -std=c23 -ffreestanding -fno-asynchronous-unwind-tables "
+    "-fno-stack-protector -fno-pic -fno-pie -ffunction-sections -fdata-sections "
+    "-mgeneral-regs-only -mstrict-align -fno-jump-tables -O2 "
+    "-Wall -Wextra -Werror -Wswitch-enum -DQK_SPOIL -I runtime/manifest"
+)
+KERN_SRCS = [
+    "kernel/qk-arch-aarch64/entry.S",
+    "kernel/qk-arch-aarch64/main.c",
+    "kernel/qk-core/frames.c",
+    "kernel/qk-core/mmu.c",
+    "kernel/qk-core/load.c",
+    "kernel/qk-core/sched.c",
+    "kernel/qk-core/sys.c",
+    "runtime/bootimage/bootimage.c",
+    "runtime/bootimage/sha256.c",
+    "runtime/handoff/handoff.c",
+    "runtime/manifest/manifest.c",
+    f"{work}/gen/virt_manifest.c",
+]
+kobjs = []
+for idx, src in enumerate(KERN_SRCS):
+    obj = f"{work}/k_{idx}.o"
+    if src.endswith(".S"):
+        sh(f"clang --target=aarch64-none-elf -c {src} -o {obj}")
+    else:
+        sh(f"clang {KERN_FLAGS} -c {src} -o {obj}")
+    kobjs.append(obj)
+KERNEL = f"{work}/qk"
+sh(f"ld.lld -nostdlib -static --gc-sections --image-base=0x48000000 -z max-page-size=4096 "
+   f"-z separate-loadable-segments --entry=_start {' '.join(kobjs)} -o {KERNEL}")
+LOADER = "build/boot/loader.efi"
 
 images = {"hello": "hello"}
 images.update({n: n for n, _ in WANT if n not in ("root",)})
 parts = []
 for name in sorted(images):
+    obj = f"{work}/{name}.o"
     out = f"{work}/{name}"
-    sh(f"""rustc --edition 2024 --target aarch64-unknown-none -C panic=abort -C opt-level=1 -C relocation-model=static --cfg 'probe="{name}"' \
-           -C link-arg=--image-base=0x100000 -C link-arg=-zmax-page-size=4096 -C link-arg=-zseparate-loadable-segments -C link-arg=--entry=_start \
-           -A warnings -o {out} user/probe/probe.rs""")
+    sh(f"clang --target=aarch64-none-elf -std=c23 -ffreestanding -fno-stack-protector -fno-pic -fno-pie "
+       f"-O1 -DPROBE_{name} -Wall -Wextra -Werror -c user/probe/probe.c -o {obj}")
+    sh(f"ld.lld -nostdlib -static --image-base=0x100000 -z max-page-size=4096 "
+       f"-z separate-loadable-segments --entry=_start {obj} -o {out}")
     parts.append(f"{name}={out}:16384")
 
 esp = work + "/esp"
 os.makedirs(esp + "/EFI/BOOT"); os.makedirs(esp + "/valance")
 shutil.copy(LOADER, esp + "/EFI/BOOT/BOOTAA64.EFI")
-sh(f"target/debug/vimage virt {esp}/valance/boot.img kernel={KERNEL}:65536 {' '.join(parts)}")
+sh(f"build/vimage virt {esp}/valance/boot.img kernel={KERNEL}:65536 {' '.join(parts)}")
 
 wrong = 0
 def boot(name, cpu, el2):

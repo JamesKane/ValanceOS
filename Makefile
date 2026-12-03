@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Valance OS — Modern C23 build system
+
+HOST_CC ?= gcc
+CROSS_CC ?= clang
+LLD ?= ld.lld
+LLD_LINK ?= lld-link
+
+COMMON_FLAGS := -std=c23 -O2 -Wall -Wextra -Werror -Wswitch-enum
+HOST_CFLAGS := $(COMMON_FLAGS)
+UEFI_CFLAGS := --target=aarch64-unknown-windows $(COMMON_FLAGS) -ffreestanding -fno-stack-protector -mno-stack-arg-probe
+AARCH64_CFLAGS := --target=aarch64-none-elf $(COMMON_FLAGS) -ffreestanding -fno-asynchronous-unwind-tables \
+                  -fno-stack-protector -fno-pic -fno-pie -ffunction-sections -fdata-sections
+KERN_CFLAGS := $(AARCH64_CFLAGS) -mgeneral-regs-only -mstrict-align -fno-jump-tables
+
+BUILD := build
+
+.PHONY: all clean test test-boot test-kernel vimage machc loader testkernel qk
+
+all: vimage machc loader testkernel qk
+
+$(BUILD) $(BUILD)/boot $(BUILD)/test $(BUILD)/gen $(BUILD)/kernel:
+	@mkdir -p $@
+
+# ---- Host tools ------------------------------------------------------------
+
+vimage: $(BUILD)/vimage
+$(BUILD)/vimage: tools/vimage/vimage.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c | $(BUILD)
+	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+
+machc: $(BUILD)/machc
+$(BUILD)/machc: tools/machc/machc.c | $(BUILD)
+	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+
+$(BUILD)/gen/virt_manifest.c: $(BUILD)/machc machine/virt.mach machine/classes.mach | $(BUILD)/gen
+	./$(BUILD)/machc machine $(BUILD)/gen
+
+# ---- UEFI Loader (AArch64 PE/COFF) -----------------------------------------
+
+LOADER_OBJS := $(BUILD)/boot/loader.obj $(BUILD)/boot/bi.obj $(BUILD)/boot/sha.obj $(BUILD)/boot/ho.obj
+
+$(BUILD)/boot/loader.obj: boot/loader/loader.c | $(BUILD)/boot
+	$(CROSS_CC) $(UEFI_CFLAGS) -c $< -o $@
+$(BUILD)/boot/bi.obj: runtime/bootimage/bootimage.c | $(BUILD)/boot
+	$(CROSS_CC) $(UEFI_CFLAGS) -c $< -o $@
+$(BUILD)/boot/sha.obj: runtime/bootimage/sha256.c | $(BUILD)/boot
+	$(CROSS_CC) $(UEFI_CFLAGS) -c $< -o $@
+$(BUILD)/boot/ho.obj: runtime/handoff/handoff.c | $(BUILD)/boot
+	$(CROSS_CC) $(UEFI_CFLAGS) -c $< -o $@
+
+loader: $(BUILD)/boot/loader.efi
+$(BUILD)/boot/loader.efi: $(LOADER_OBJS)
+	$(LLD_LINK) /subsystem:efi_application /entry:efi_main /nodefaultlib /out:$@ $^
+
+# ---- Boot testkernel (AArch64 ELF) -----------------------------------------
+
+TK_OBJS := $(BUILD)/boot/testkernel.o $(BUILD)/boot/tk_bi.o $(BUILD)/boot/tk_sha.o $(BUILD)/boot/tk_ho.o
+
+$(BUILD)/boot/testkernel.o: boot/testkernel/testkernel.c | $(BUILD)/boot
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/boot/tk_bi.o: runtime/bootimage/bootimage.c | $(BUILD)/boot
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/boot/tk_sha.o: runtime/bootimage/sha256.c | $(BUILD)/boot
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/boot/tk_ho.o: runtime/handoff/handoff.c | $(BUILD)/boot
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+
+testkernel: $(BUILD)/boot/testkernel
+$(BUILD)/boot/testkernel: $(TK_OBJS)
+	$(LLD) -nostdlib -static --gc-sections --image-base=0x48000000 -z max-page-size=4096 -z separate-loadable-segments --entry=_start $^ -o $@
+
+# ---- Kernel (qk, AArch64 ELF) ----------------------------------------------
+
+QK_OBJS := \
+	$(BUILD)/kernel/entry.o \
+	$(BUILD)/kernel/main.o \
+	$(BUILD)/kernel/frames.o \
+	$(BUILD)/kernel/mmu.o \
+	$(BUILD)/kernel/load.o \
+	$(BUILD)/kernel/sched.o \
+	$(BUILD)/kernel/sys.o \
+	$(BUILD)/kernel/bootimage.o \
+	$(BUILD)/kernel/sha256.o \
+	$(BUILD)/kernel/handoff.o \
+	$(BUILD)/kernel/manifest.o \
+	$(BUILD)/kernel/virt_manifest.o
+
+$(BUILD)/kernel/entry.o: kernel/qk-arch-aarch64/entry.S | $(BUILD)/kernel
+	$(CROSS_CC) --target=aarch64-none-elf -c $< -o $@
+$(BUILD)/kernel/main.o: kernel/qk-arch-aarch64/main.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/frames.o: kernel/qk-core/frames.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/mmu.o: kernel/qk-core/mmu.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/load.o: kernel/qk-core/load.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/sched.o: kernel/qk-core/sched.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/sys.o: kernel/qk-core/sys.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/bootimage.o: runtime/bootimage/bootimage.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/sha256.o: runtime/bootimage/sha256.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/handoff.o: runtime/handoff/handoff.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/manifest.o: runtime/manifest/manifest.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/virt_manifest.o: $(BUILD)/gen/virt_manifest.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -I runtime/manifest -c $< -o $@
+
+qk: $(BUILD)/kernel/qk
+$(BUILD)/kernel/qk: $(QK_OBJS)
+	$(LLD) -nostdlib -static --gc-sections --image-base=0x48000000 -z max-page-size=4096 -z separate-loadable-segments --entry=_start $^ -o $@
+
+# ---- Host unit tests -------------------------------------------------------
+
+$(BUILD)/test/test_bootimage: runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c runtime/bootimage/test_format.c | $(BUILD)/test
+	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+
+$(BUILD)/test/test_handoff: runtime/handoff/handoff.c runtime/handoff/test_format.c | $(BUILD)/test
+	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+
+$(BUILD)/test/test_qk_core: kernel/qk-core/frames.c kernel/qk-core/mmu.c kernel/qk-core/load.c kernel/qk-core/sched.c kernel/qk-core/sys.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c kernel/qk-core/test_core.c | $(BUILD)/test
+	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+
+$(BUILD)/test/test_vcore: lib/vcore/wire.c lib/vcore/deposits.c lib/vcore/session.c lib/vcore/timers.c lib/vcore/test_vcore.c | $(BUILD)/test
+	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+
+test: all $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/test_qk_core $(BUILD)/test/test_vcore
+	./$(BUILD)/test/test_bootimage
+	./$(BUILD)/test/test_handoff
+	./$(BUILD)/test/test_qk_core
+	./$(BUILD)/test/test_vcore
+	python3 -I tools/vimage/test_real_elf.py $(BUILD)/vimage
+	python3 -I tools/machc/test.py
+
+test-boot:
+	python3 -I boot/run.py
+
+test-kernel:
+	python3 -I kernel/run.py
+
+clean:
+	rm -rf $(BUILD)

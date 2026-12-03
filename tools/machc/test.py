@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory() as t:
     d = Path(t)
-    subprocess.run(["rustc", "--edition", "2024", "-O", "-o", d / "machc", ROOT / "tools/machc/machc.rs"], check=True)
+    subprocess.run(["gcc", "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-Wswitch-enum", "-o", d / "machc", ROOT / "tools/machc/machc.c"], check=True)
     wrong = 0
     def variant(text, drop):
         return "\n".join(l for l in text.splitlines() if not l.rstrip().endswith(drop)) + "\n"
