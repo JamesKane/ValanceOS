@@ -166,7 +166,39 @@ static void test_session(void) {
     vc_session_free(&srv);
 }
 
+// Defects found in review of the C port, each held shut here.
+static void test_limits(void) {
+    MemRing c2s = { .cap = 16 }, s2c = { .cap = 16 };
+    PairEnd ce = { .tx = &c2s, .rx = &s2c };
+    VcCells cc = { .ctx = &ce, .capacity = ring_cap, .room = ring_room, .push = ring_push, .pop = ring_pop };
+
+    // More slots than 16 bits can name is refused, not built with two names for one slot.
+    VcLimits many = { .max_message = 64, .reliable = 65535, .coalesced = 2, .calls = 0, .objects = 1 };
+    VcSession s = {};
+    CHECK(!vc_session_init(&s, VC_SIDE_CLIENT, many, cc), "65537 slots refused");
+
+    // A length that would wrap the size sum is too big, not copied.
+    VcLimits lim = { .max_message = 256, .reliable = 4, .coalesced = 4, .calls = 2, .objects = 8 };
+    CHECK(vc_session_init(&s, VC_SIDE_CLIENT, lim, cc), "init");
+    uint8_t b[1] = { 0 };
+    CHECK(vc_session_send(&s, 0, 1, nullptr, 0, b, SIZE_MAX - 8).kind == VC_ERR_TOO_BIG, "wrapping send length");
+    CHECK(vc_session_state(&s, 0, 1, 7, b, 1).kind == VC_OK, "state queued");
+    CHECK(vc_session_state(&s, 0, 1, 7, b, SIZE_MAX - 8).kind == VC_ERR_TOO_BIG, "wrapping state length");
+    vc_session_free(&s);
+
+    // A table that can't be allocated leaves nothing that looks usable.
+    VcDeposits d = {};
+    uint32_t ref = 0;
+    CHECK(!vc_deposits_init(&d, SIZE_MAX / 2, 100), "impossible deposits refused");
+    CHECK(!vc_deposits_put(&d, 1, 0, &ref), "and nothing can be put in them");
+    VcTimers t = {};
+    uint64_t id = 0;
+    CHECK(!vc_timers_init(&t, SIZE_MAX / 2), "impossible timers refused");
+    CHECK(!vc_timers_set(&t, 1, 0, 1, &id), "and none can be set");
+}
+
 int main(void) {
+    test_limits();
     test_deposits();
     test_timers();
     test_session();

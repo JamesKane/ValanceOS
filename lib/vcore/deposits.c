@@ -7,7 +7,10 @@ bool vc_deposits_init(VcDeposits *d, size_t limit, uint64_t life) {
     *d = (VcDeposits){ .next = 1, .limit = limit, .life = life };
     if (limit > 0) {
         d->held = calloc(limit, sizeof(VcHeld));
-        if (!d->held) return false;
+        if (!d->held) {
+            *d = (VcDeposits){};
+            return false;
+        }
     }
     return true;
 }

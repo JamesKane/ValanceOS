@@ -7,7 +7,10 @@ bool vc_timers_init(VcTimers *t, size_t cap) {
     *t = (VcTimers){ .cap = cap };
     if (cap > 0) {
         t->list = calloc(cap, sizeof(VcTimerEntry));
-        if (!t->list) return false;
+        if (!t->list) {
+            *t = (VcTimers){};
+            return false;
+        }
     }
     return true;
 }

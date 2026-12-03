@@ -82,6 +82,8 @@ bool vc_session_init(VcSession *s, enum VcSide side, VcLimits limits, VcCells ri
     if (vc_cells_for(limits.max_message) > ring.capacity(ring.ctx)) return false;
 
     size_t total = (size_t)limits.reliable + (size_t)limits.coalesced + (size_t)limits.calls;
+    // Slots are named by 16-bit numbers. More than that and two names meet.
+    if (total > (size_t)UINT16_MAX + 1) return false;
     s->side = side;
     s->limits = limits;
     s->ring = ring;
@@ -157,8 +159,11 @@ static VcErr enqueue2(VcSession *s, enum VcEntryKind kind, enum VcClass cls,
     VcErr e = session_live(s);
     if (e.kind != VC_OK) return e;
     if (refs_len > UINT8_MAX) return err_simple(VC_ERR_TOO_BIG);
+    // Each length is held to the limit before they are summed, so the sum can't wrap.
+    size_t max = s->limits.max_message;
+    if (head_len > max || body_len > max) return err_simple(VC_ERR_TOO_BIG);
     size_t size = VC_HEADER_BYTES + refs_len * 4 + head_len + body_len;
-    if (size > s->limits.max_message) return err_simple(VC_ERR_TOO_BIG);
+    if (size > max) return err_simple(VC_ERR_TOO_BIG);
 
     if (kind == VC_ENT_RELIABLE && s->queued_reliable >= s->limits.reliable) {
         return session_overflow(s);
@@ -328,6 +333,7 @@ VcErr vc_session_state(VcSession *s, uint64_t object, uint16_t opcode, uint64_t 
     if (e.kind != VC_OK) return e;
     size_t slot = 0;
     if (find_queued(s, VC_CLASS_STATE, object, opcode, key, &slot)) {
+        if (body_len > s->limits.max_message) return err_simple(VC_ERR_TOO_BIG);
         size_t size = VC_HEADER_BYTES + body_len;
         if (size > s->limits.max_message) return err_simple(VC_ERR_TOO_BIG);
         VcEntry *ent = &s->slots[slot];
