@@ -1,6 +1,6 @@
 # 10. Dependency policy
 
-Status: draft 1, 2026-12-03. Updated for the move to modern C23 (V-27). The rule is the owner's (O-9), and so is the budget (V-5). The crate measurements below are preserved as historical record from the Rust phase; with the active codebase in C23, third-party code is limited to audited, trimmed C libraries (X.8–X.12) or written in-tree.
+Status: draft 1, 2026-12-03. Updated for the move to modern C23 (V-27), and for the end of the guest tier (O-5 as revised, V-29). The rule is the owner's (O-9), and so is the budget (V-5). The crate measurements below are preserved as historical record from the Rust phase; with the active codebase in C23, third-party code is limited to audited, trimmed C libraries (X.8–X.12) or written in-tree.
 
 > We may only use crates with shallow dependency trees that can be audited. Otherwise, we wrap high-quality C libraries that have all unused code paths ruthlessly removed, where a full rewrite in Rust is not practical.
 
@@ -15,13 +15,13 @@ Different code carries different risk, so the rule is applied at different stren
 | **0 Kernel** | `qk-core`, `qk-arch`, `boot/loader`, `runtime/`, `machc` output | **None.** Freestanding C23 (`<stddef.h>`, `<stdint.h>` only), zero libc, zero third-party code |
 | **1 Trusted services** | Supply server, drivers, Store, `netd`, Session Authority, Scene Core, Key service | Vendored, audited C libraries (trimmed per X.9) or first-party C23 |
 | **2 SDK and applications** | `vcore`, `vl::*`, first-party applications | Vendored, audited C libraries or first-party C23 |
-| **3 Named C** | Mesa, TLS/crypto, any codec | Per-library exception, trimmed and wrapped, X.8 to X.12 |
-| **4 Guests** | clang, LLVM, GCC, LLDB (and optionally rustc/cargo) | Outside the budget, confined, never a dependency of tiers 0 to 2 (V-1) |
+| **3 Named C** | TLS/crypto, any codec. Not Mesa: the GPU stack is first-party (V-31) | Per-library exception, trimmed and wrapped, X.8 to X.12 |
+| **4 Guests** | *Retired 2026-12-03.* It held clang, LLVM, GCC and LLDB | Nothing is ported as a guest (O-5). The toolchain is first-party code in tier 2 ([12](12-toolchain.md)) |
 | **Host** | Build tools that don't ship | Rule of thumb only. Generated output is reviewed |
 
 Tier 0 is stricter than O-9 asks. The rule as given would permit shallow crates in the kernel. qOS's position is none, and a kernel has few reasons to want one.
 
-Tier 4 is the owner's ruling (V-1, closed). The compiler stack cannot satisfy this policy, since rustc alone has a very large crate graph, and LLVM is millions of lines of C++ (from memory). O-5 requires running them. The two owner decisions are reconciled here by treating them as untrusted guests: they are confined to what a user gives them (P.15), they aren't in any trusted base, and nothing depends on them at run time.
+Tier 4 existed because O-5 once required running compiler stacks that could never satisfy this policy: LLVM is millions of lines of C++ (from memory). The owner's ruling V-1 put them outside the budget as confined guests. O-5 as revised removes the need. Valance writes its own C toolchain, which is first-party code that someone can read (T.25), so O-9 and O-5 no longer pull against each other. The stock GCC and Clang of the bootstrap lane are host tools: they don't ship.
 
 ## The budget
 
@@ -38,10 +38,10 @@ Line count matters more than crate count, and it isn't measured yet: a 50-line c
 ## Wrapping C
 
 - **X.8** A C library is permitted when a Rust rewrite isn't practical, and the library is of high quality: widely deployed, actively fuzzed, permissively licensed, buildable with no configure-time probing of the host. The decision is recorded per library.
-- **X.9** It MUST be trimmed. Only the used code enters the tree, by deletion and compile-time options, and the remainder is listed. Examples: Mesa with only panvk and its dependencies, SQLite with its `OMIT` flags, a codec with its decoder alone.
-- **X.10** It MUST run with least authority, in a domain of its own where the interface allows. Parsing untrusted data in C belongs behind a process boundary, sending only validated results back. Mesa in an application's domain and in the Renderer is accepted because it's unavoidable (CDS 4.3).
+- **X.9** It MUST be trimmed. Only the used code enters the tree, by deletion and compile-time options, and the remainder is listed. Examples: SQLite with its `OMIT` flags, a codec with its decoder alone.
+- **X.10** It MUST run with least authority, in a domain of its own where the interface allows. Parsing untrusted data in C belongs behind a process boundary, sending only validated results back. The GPU stack was the accepted exception while it was Mesa. It is first-party now (V-31), so no third-party C runs in the Renderer.
 - **X.11** Its binding MUST be a small `unsafe` module with stated invariants, in one crate, and no C type escapes it.
-- **X.12** C libraries MUST link against `vlibc`'s pure half, or be given a tiny freestanding shim. A wrapped library MUST NOT pull POSIX into a native program. Mesa is the one named exception, through its own profile (P.2a, V-20).
+- **X.12** A C library MUST link against the native toolchain's support library (V-30), or be given a tiny freestanding shim written for that library alone. A wrapped library MUST NOT bring a POSIX interface with it, since there is none to meet it. There is no exception: Mesa was the one, and it is replaced (V-31).
 
 ## Provenance
 
@@ -139,7 +139,7 @@ Reading this:
 
 | Library | Why not Rust | Trim | Domain | Status |
 |---|---|---|---|---|
-| Mesa (panvk, NIR, the Bifrost and Valhall compiler) | A Vulkan driver and shader compiler aren't a rewrite project at this stage | Everything but panvk; on QEMU also lavapipe, which adds LLVM, or virtio-gpu's path | Application, Renderer | Decided (CDS 8.28) |
+| ~~Mesa~~ | *Removed 2026-12-03.* The Vulkan implementation, Mali driver and shader compiler are written first-party (V-31). Mesa's MIT sources remain readable as a reference (X.13) | | | Removed |
 | `ring`'s C and assembly | Constant-time primitives need asm | Already small | Application | Proposed (V-13) |
 | SQLite | Widely deployed, intensively tested; no Rust equal | `OMIT` flags, no extensions | Application | Candidate |
 | libopus, dav1d | Performance, extensive tuning | Decoder paths | Own domain | Candidate |

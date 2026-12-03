@@ -48,7 +48,7 @@ Plan 9 dropped all of it in the 1990s, and kept a better text environment. A win
 
 - **R.8** The command shell is **rc**: the language of Tom Duff's rc, compatible with 9front's where practical. It's written first-party in C23, from the published paper and manual. NeoVectra's `lib/vx-rc` shows the approach.
 - **R.9** Programs are joined by Streams. Pipelines, `$status`, here documents, and lists as the one data type all work as in rc. Commands running concurrently are ordinary, and there is no job control, because a new window is cheaper and clearer than `^Z`.
-- **R.10** rc is the only scripting language the base system requires. It MUST run without `vlibc`.
+- **R.10** rc is the only scripting language the base system requires. Like every program, it stands on `vcore` alone (C.23).
 
 ### Notes
 
@@ -56,7 +56,7 @@ Plan 9 replaced signals with **notes**: short text messages to a process. Valanc
 
 - **R.11** A note is a short UTF-8 string delivered to a domain as a loop event (C.13). It travels one way on a `Link` the parent funds and keeps (V-22), so posting never blocks, whatever the target is doing. Unhandled `interrupt` or `hangup` ends the domain. A domain that never reaches its loop isn't interrupted politely, and its parent can end it. Only a parent can kill, and a kill reaches all descendants (qOS 04), so closing a text window ends everything started in it. Anyone else who wants a domain ended asks its parent.
 - **R.12** The interrupt key in a text window posts `interrupt` to that window's note group. A note group is a set of domains held by their creator. There are no sessions, process groups or controlling terminals. Valance's own secure attention key is unrelated, and is reserved at the Input Arbiter (CDS 5.12).
-- **R.13** A program's exit is a **string**, with empty meaning success, as in Plan 9. rc's `$status` holds it. The shim maps integers to strings and back ([04](04-posix-shim.md)).
+- **R.13** A program's exit is a **string**, with empty meaning success, as in Plan 9. rc's `$status` holds it. There is no integer form.
 
 ### Namespaces
 
@@ -102,7 +102,7 @@ SSH assumes a pty, and brings in a lot of protocol. The Plan 9 equivalent is sma
 
 - **R.21** A remote session is **`cpu`**: a `cons` session and namespace export carried over an encrypted transport, Noise IK, as VectraOS's D77 designed. The local machine's files appear under `/mnt/term` on the remote side, so copying, editing and logs need no second protocol. This also serves as the bring-up link to a board.
 - **R.22** A host tool MUST run `cpu` from Linux and macOS during bring-up, so a developer needs only the tool and a board on the network. The host's own terminal is then simply a line-oriented client, in cooked mode.
-- **R.23** An SSH *client*, for git remotes, needs no pty and MAY be a guest. An SSH server isn't provided (V-15).
+- **R.23** An SSH *client*, for version-control remotes, needs no pty. It would be a native program, since nothing can be ported as a guest (O-5), and none is planned. An SSH server isn't provided (V-15).
 
 ### The serial console
 
@@ -130,9 +130,9 @@ These are real costs and they fall on the people who will use this system, the d
 | Document | Consequence |
 |---|---|
 | [02](02-kernel-contract.md) | No terminal in the kernel. Notes need no new kernel object |
-| [04](04-posix-shim.md) | `isatty` is always false, and pty symbols are absent |
+| [04](04-posix-shim.md) | Retired. There is no `isatty` and no pty symbol to be absent |
 | [11](11-display-system.md) | 17.7 and 17.8 added: no emulator, even in the bridge |
-| [12](12-toolchain.md) | LLDB builds without libedit and curses. A target's stdio is Streams |
+| [12](12-toolchain.md) | The native debugger works in a text window (T.14). A target's stdio is Streams |
 | [07](07-sdk.md) | A text-grid surface exists for those who want cells |
 | [09](09-system-services.md) | Passwords are the Key service's trusted UI, not `getpass` |
 

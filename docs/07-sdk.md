@@ -125,9 +125,9 @@ window.run(|frame| {
 | Fences, binary semaphores | One timeline counter |
 
 - **U.9** `vl::gpu` is a library of a few thousand lines on Vulkan, in the application's domain, with one backend. Portability across GPU APIs isn't a goal. WebGPU's portability buys nothing inside one OS (todhchai's argument, adopted).
-- **U.10** Raw Vulkan stays available for engines and ports (CDS 1.2), through CDS's WSI (CDS 8.12). WebGPU, through `wgpu` or Dawn, is a guest port for applications that want it (62 crates, so never first-party).
+- **U.10** Raw Vulkan stays available for engines and ports (CDS 1.2), through CDS's WSI (CDS 8.12). It is a first-party, Vulkan-compliant implementation, so graphics code written to Vulkan isn't rewritten (V-35). Vulkan is used because it is the open standard. Bringing a C++ code base to C is its owner's work, not Valance's ([00](00-charter.md), non-goals). WebGPU through `wgpu` or Dawn isn't offered: both are Rust or C++ and expected a guest port, which O-5 as revised rules out.
 - **U.11** **Passes stay explicit, because the reference GPUs are tilers.** Immortalis-G720 and Adreno 690 are tile-based (from memory), where a render pass's load and store behaviour decides how much bandwidth a frame costs. "No Graphics API" designs come largely from desktop immediate-mode GPUs. `vl::gpu` MUST keep attachments, load and store actions in the `pass` scope, and MUST NOT adopt any simplification that hides them. This is the main place where we differ from the reference design.
-- **U.12** The hardware floor needs checking before this is frozen (V-10). Loinnir assumes buffer device address, descriptor heaps, dynamic rendering and shader objects, "roughly RDNA2, Xe and Turing or newer". Whether panvk on G720 exposes these isn't established. If it doesn't, the API's shape survives with a descriptor table underneath, and the cost lands in the library, not the user.
+- **U.12** The hardware floor needs checking before this is frozen (V-10). Loinnir assumes buffer device address, descriptor heaps, dynamic rendering and shader objects, "roughly RDNA2, Xe and Turing or newer". Whether the G720 can provide these through a first-party driver (V-31) isn't established. If it doesn't, the API's shape survives with a descriptor table underneath, and the cost lands in the library, not the user.
 
 **Shaders** compile at build time to SPIR-V. A pointer-heavy style wants a language with real pointers, which rules out WGSL's model. Slang is the current recommendation (V-11). The compiler is a host tool that doesn't ship. A pipeline cache service warms pipelines at install (from todhchai, F-103).
 
@@ -180,7 +180,7 @@ Text is the most underestimated part of a desktop. Valance needs shaping, bidire
 | SDL3 | A backend on `vl::window`. High value, since it brings many games and tools |
 | `winit` | Backend (CDS 17.6) |
 | Raw Vulkan | Yes (U.10) |
-| OpenGL | Zink on Vulkan, when Mesa is built with it. Costs a larger Mesa (X.9) |
+| OpenGL | Not offered. Zink was the route, and it went with Mesa (V-31) |
 | Wayland clients | The bridge (CDS §17) |
 | Web content | Unsolved (V-12) |
 

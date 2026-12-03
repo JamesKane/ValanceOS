@@ -18,9 +18,9 @@ CDS is Valance's desktop shell layer. It is ported whole, because it is the most
 | 3.1 to 6.1 rows, AC-15, D-2, D-15 | Status only | Same |
 | 10.8, 16.1 | Notes added | Only a parent can kill a domain |
 | 6.21 to 6.28 | Note added | §6 is promoted to the whole system ([01](01-architecture.md)) |
-| 8.28 | Note added | Mesa now falls under [10](10-dependency-policy.md), and is no longer the only C dependency |
+| 8.28 | Overridden | The owner replaced Mesa with a first-party GPU stack on 2026-12-03 (V-31) |
 | 17.7, 17.8 | New clauses | No terminal protocols ([08](08-command-environment.md)) |
-| 17.6 | Note added | `winit` and `wgpu` are guest ports, not first-party dependencies |
+| 17.6 | Note added | `winit` and `wgpu` aren't first-party dependencies. Since O-5 was revised they can't be guest ports either: see [12](12-toolchain.md) |
 | 19.10 | New clause | Dependency policy |
 | Implementation language | Switched from Rust to modern C23 (2026-12-03, V-27) | `../klinux` spike results; Rust-specific idioms in older clauses (`#[interface]`, `forbid(unsafe_code)`, crates) translate to C23 headers, ops structs, and `-Wall -Wextra -Werror -Wswitch-enum` |
 
@@ -431,7 +431,7 @@ There is exactly one sync model: explicit timelines. There is no implicit sync.
 
 - **8.12** CDS MUST register a Vulkan platform extension for surfaces. Its create-info structure takes a capability handle, never a pointer into a client library. This avoids the `VkWaylandSurfaceCreateInfoKHR` trap.
 - **8.13** CDS MUST register external memory and external semaphore handle types for Memory capabilities and memory timelines.
-- **8.14** WSI SHOULD ship first as a Vulkan layer outside the driver, as Fuchsia does. Mesa's WSI code assumes FDs, so that is the cheaper entry point. *[Proven]*
+- **8.14** WSI SHOULD ship first as a Vulkan layer outside the driver, as Fuchsia does. Mesa's WSI code assumes FDs, so that is the cheaper entry point. *[Proven]* *Port note (2026-12-03):* the reason is gone with Mesa (V-31). In a first-party implementation WSI can be built in, and whether it stays a layer is open.
 - **8.15** Each client MUST have its own GPU context from the GPU service, acquired through a capability. Submission MUST go through a Ring to that service. Clients hold no GPU Window, because no Window exists without a Lease, and CSF ring buffers are driver-written in any case.
 
 ### Frame Pools
@@ -461,7 +461,7 @@ A client that writes a linear buffer can garble only its own window. With compre
 
 ### GPU driver
 
-- **8.28** On Sky1, Vulkan is provided by Mesa's panvk over a Rust GPU service, which presents what `chinese-wall/specs/panthor/10-uapi.md` describes as native IPC. This is decided by the owner. It is the largest C dependency in the stack, and it requires Arm's `mali_csffw.bin`. *Port note:* Mesa is built with only panvk and what panvk needs, under [10](10-dependency-policy.md) X.9.
+- **8.28** On Sky1, Vulkan is provided by Mesa's panvk over a Rust GPU service, which presents what `chinese-wall/specs/panthor/10-uapi.md` describes as native IPC. This is decided by the owner. It is the largest C dependency in the stack, and it requires Arm's `mali_csffw.bin`. *Port note (2026-12-03):* **overridden by the owner (V-31).** Mesa and panvk are not used. Vulkan on Sky1 is a first-party, Vulkan-compliant implementation (V-35), with a first-party Mali driver and shader compiler over the same GPU service. `mali_csffw.bin` is still required.
 
 ## 9. Outputs, scale and colour
 
@@ -699,7 +699,7 @@ Wayland's record suggests that non-implementation and reviewer attention did mor
 These adopt qOS's rules, so that CDS services are ordinary qOS servers.
 
 - **19.1** Core protocol crates MUST be `no_std`, build on the `qos` crate, and not depend on `libc`, on POSIX or on a particular async runtime. They MUST build for aarch64 and riscv64 from one source.
-- **19.2** CDS services MUST be `forbid(unsafe_code)`. The only exceptions are the Renderer and the GPU service's Mesa boundary, whose `unsafe` MUST be confined to named modules with stated invariants. Macros supplying `unsafe` are trusted code and audited as such.
+- **19.2** CDS services MUST be `forbid(unsafe_code)`. The only exceptions are the Renderer and the GPU service's driver boundary (Mesa's, until V-31), whose `unsafe` MUST be confined to named modules with stated invariants. Macros supplying `unsafe` are trusted code and audited as such.
 - **19.3** Scene Core's present path MUST NOT allocate after startup.
 - **19.4** A panic in a service MUST lead to the failure handling in §16, never to undefined state.
 - **19.5** Smithay and cosmic-comp MAY be mined for renderer and input logic. Their Wayland frontends are not used, and `rustix` and fd-based event loops will not port to qOS.
@@ -738,7 +738,7 @@ The system is not done when it runs, only when these pass. All thresholds are *(
 |---|---|---|---|
 | D-1 | ~~Which kernel?~~ | Closed: qOS | |
 | D-2 | ~~Frame Pool shape~~ | Closed: many Loans on one Memory. AC-15 passes, within its limits | |
-| D-3 | ~~GPU driver strategy~~ | Closed: Mesa panvk (8.28) | |
+| D-3 | ~~GPU driver strategy~~ | Closed again, 2026-12-03: first-party, from scratch (V-31). Was Mesa panvk (8.28) | |
 | D-4 | Scene Core and Renderer split (4.2, 4.3) | Build it and measure AC-2; merge only if it fails | Prototype |
 | D-5 | Client-signalled timelines (8.7) | Allow, with 8.8 to 8.10 | AC-4 result |
 | D-6 | Session per client versus per surface group (6.1) | Per client, with more where threads need them | Transport measurements |
@@ -758,7 +758,7 @@ The field's largest failures came from deferring the GPU, so this order reaches 
 
 1. Resolve Q-1 to Q-7 and Q-9 to Q-11 with the kernel design, and run the Frame Pool through the lease checker (AC-15).
 2. On a host, build the wire protocol, schema macro, client library and Scene Core against a fake kernel, as `sim_hw.rs` does.
-3. When qOS boots under QEMU, bring up sessions and Vulkan on lavapipe, including the WSI layer and memory timelines.
+3. When qOS boots under QEMU, bring up sessions and Vulkan on the first-party CPU rasteriser (lavapipe's place, V-31), including WSI and memory timelines.
 4. Move to virtio-gpu in QEMU, with Renderer and Scanout as separate domains.
 5. Add Session Authority, grants and the Window Manager split.
 6. Run the resilience tests AC-3 to AC-8 now, while the design can still change.

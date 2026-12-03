@@ -118,31 +118,27 @@ A new domain receives one bootstrap Endpoint, which is what qOS's `spawn` gives,
 
 ## Linking
 
-- **C.21** Native programs link `vcore` statically (V-17). The stable interfaces are the kernel ABI and session wire formats, not library symbols. The SDK's C ABI (U.17) is the only dynamic library interface a native program sees. The guest personality has a dynamic loader where needed for guest toolchains ([04](04-posix-shim.md), P.14). This keeps symbol interposition out of native programs.
+- **C.21** Native programs link `vcore` statically (V-17). The stable interfaces are the kernel ABI and session wire formats, not library symbols. The SDK's C ABI (U.17) is the only dynamic library interface a native program sees. There is no other loader: the guest one went with the shim ([04](04-posix-shim.md)). This keeps symbol interposition out of every program.
 
 ## Durability
 
 - **C.22** `vcore::store` exposes transactions with a stated durability (S.15), never a bare "flush".
 
-## Relationship to POSIX `libc` (`vlibc`)
+## Relationship to a C library
 
-Standard C/POSIX libraries (`libc`) carry Unix-flavoured global state: `errno`, `FILE*`, `environ`, and a current directory. Guest toolchains (clang, LLVM, LLDB, GCC) need them, so Valance provides `vlibc` as a confined guest shim layered on `vcore` ([04](04-posix-shim.md), [12](12-toolchain.md)).
+Standard C and POSIX libraries carry Unix-flavoured global state: `errno`, `FILE*`, `environ`, and a current directory. Valance has no such library. The earlier plan kept one, `vlibc`, for guest compilers. That plan is retired ([04](04-posix-shim.md)), and the compiler is now a native program built on `vcore` like everything else ([12](12-toolchain.md)).
 
-| | `vcore` | `vlibc` on Valance |
-|---|---|---|
-| Used by | Kernel-adjacent code, services, first-party everything | Guest compilers and debuggers (`clang`, `lld`, `lldb`, `gcc`) |
-| Global state | None | Emulated in the port, for that program only |
-| Failure | Typed | `io::Error` |
+So `vcore` is the only layer a program stands on. The native compiler ships a support library for the calls a compiler emits on its own. How far that library goes into ISO C is open (V-30), and whatever it holds, it carries none of the state above.
 
-- **C.23** First-party services and drivers MUST use `vcore`, and MUST NOT link `vlibc`. Applications MAY use `vcore` or `vl::*`. POSIX global state exists only inside `vlibc`.
+- **C.23** Every program on Valance MUST stand on `vcore`. Applications MAY use `vl::*` above it. No POSIX interface and no POSIX global state exists anywhere on the system (O-5).
 
 ## Prior art
 
 | Source | Taken |
 |---|---|
-| NeoVectra `libvx` (09) | The layer shape, the "one-hop rule", "POSIX beside, never under". Its 9P-first transport is not taken: sessions are native rings |
+| NeoVectra `libvx` (09) | The layer shape and the "one-hop rule". Its "POSIX beside, never under" is no longer taken, since there is no POSIX beside either. Its 9P-first transport is not taken: sessions are native rings |
 | NeoDarwin study, through `AbyssBSD-api-learnings` | One wait, no main thread, absolute deadlines, handles with generations, errors as values, budgets as numbers |
-| Fuchsia `fdio` | A deliberately incomplete POSIX beside native handles |
+| Fuchsia `fdio` | Was the model for the shim: a deliberately incomplete POSIX beside native handles. Not taken since O-5 was revised |
 | AbyssBSD ADR-0002 | Fallible use of `alloc` |
 | qOS 04 | Copy-out, `Wire`, claim on receipt |
 

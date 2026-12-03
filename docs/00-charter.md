@@ -1,6 +1,6 @@
 # 00. Charter
 
-Status: draft 1, 2026-12-03. Updated for the move from Rust to modern C23.
+Status: draft 2, 2026-12-03. Updated for the move from Rust to modern C23, and for the owner's ruling that there is no POSIX layer (O-5).
 
 Valance is an operating system written in modern C23. It merges two bodies of design work:
 
@@ -19,7 +19,7 @@ These are inputs. They are not reopened in these documents, though a document ma
 | O-2 | The desktop work forms the direction of the desktop shell | [11](11-display-system.md) |
 | O-3 | qOS documents are taken only when the agent iterating on them has finished. Done 2026-11-05: Valance now owns qOS's state and next steps | [02](02-kernel-contract.md) |
 | O-4 | The core library rejects C's PDP-11 heritage | [03](03-core-library.md) |
-| O-5 | The POSIX shim does only enough to run the clang, LLVM, GCC, and debugging stacks | [04](04-posix-shim.md) |
+| O-5 | **Revised 2026-12-03.** No POSIX layer at all. Valance builds a new modern C toolchain on its core libraries, as Lattice and SAS did for the operating systems of the 1980s and early 1990s. *Was:* a POSIX shim doing only enough to run the clang, LLVM, GCC and debugging stacks | [12](12-toolchain.md); [04](04-posix-shim.md) retired |
 | O-6 | The file system assumes SD, NVMe and similar flash, not spinning disks | [05](05-storage.md) |
 | O-7 | A modern networking stack | [06](06-network.md) |
 | O-8 | A cohesive SDK that rejects things like Vulkan's 1000 lines for a triangle | [07](07-sdk.md) |
@@ -36,7 +36,7 @@ The "glue" the owner asked to have filled in is [09](09-system-services.md) and 
 
 **3. One way to do each thing.** The Wayland research found that variance now costs more than any missing feature. So the system has one session protocol, one wait, one error model, one capture path, one text environment.
 
-**4. Foreign code is a guest.** The world's compilers are written for POSIX. Valance runs them, in a confined personality that offers nothing the native interfaces don't. Plan 9 drew this line with APE, Fuchsia with `fdio`, and VectraOS with D80. The evidence from those systems is that the line only holds if it is enforced from the first port.
+**4. The toolchain is native.** The world's compilers are written for POSIX, and running them means carrying a POSIX personality. Plan 9 confined one as APE, Fuchsia as `fdio`, and VectraOS under D80, and the evidence from those systems is that the line holds only if it is enforced from the first port, against steady pressure. Valance carries none. It builds its own C toolchain on its core libraries, as the compiler vendors of the 1980s did for systems with no Unix under them ([12](12-toolchain.md)). The cost is stated there: no ported compilers, no C++, no Rust.
 
 **5. Every claim carries its evidence.** This is qOS's method and it continues here. A clean result is treated as suspect until a seeded flaw shows that the check can fail.
 
@@ -54,13 +54,14 @@ Numbered so that other documents can cite them.
 8. **No direct pointer dereference into memory another agent can write.** Shared data is copied out, then validated once (qOS).
 9. **Hardware and assembly boundaries are isolated.** Low-level register/MMIO/trap code lives in named, audited modules (`qk-arch-*`, `boot/loader`); core logic compiles cleanly on host with `-std=c23 -Wall -Wextra -Werror -Wswitch-enum`.
 10. **Dependencies are a cost we can count.** Every line that runs on the system is one someone could read ([10](10-dependency-policy.md)).
-11. **Guests get nothing natives lack.** Every capability appears in a native interface first.
+11. *Retired 2026-12-03.* It read "guests get nothing natives lack". There are no guests (O-5).
 12. **Text is UTF-8, time is nanoseconds, sizes are explicit.** There are no alternatives to negotiate.
 
 ## Non-goals
 
-- Source or binary compatibility with Linux, or with POSIX beyond O-5.
-- Running arbitrary Unix software. Software outside the toolchain set is ported natively, or it doesn't run.
+- Source or binary compatibility with Linux or with POSIX. There is no POSIX layer (O-5).
+- Running Unix software. Software is written or ported natively, or it doesn't run.
+- Hosting other compilers or other languages. The system's compiler is its own, and it compiles C ([12](12-toolchain.md)). Porting C++ code to C is somebody else's problem (owner, 2026-12-03).
 - Terminal applications (O-10). Anything that needs cursor addressing is a window.
 - Spinning disks as a design target. They may work, since they present blocks, but nothing is tuned for them.
 - Legacy hardware. There is no 32-bit support and no BIOS boot.
@@ -99,7 +100,7 @@ Citations such as "qOS 04" mean [`kernel/04-rust-design.md`](kernel/README.md).
 | A | [01 Architecture](01-architecture.md) |
 | K | [02 Kernel contract](02-kernel-contract.md) |
 | C | [03 Core library](03-core-library.md) |
-| P | [04 POSIX shim](04-posix-shim.md) |
+| P | [04 POSIX shim](04-posix-shim.md), retired. Every P clause is retired |
 | S | [05 Storage](05-storage.md) |
 | N | [06 Network](06-network.md) |
 | U | [07 SDK](07-sdk.md) |

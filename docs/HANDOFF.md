@@ -88,6 +88,10 @@ Smaller, and open:
 
 ## Waiting on the owner
 
+- **V-30, V-36, open:** raised by two rulings of 2026-12-03: no POSIX layer, with a native
+  C toolchain in its place (V-29, O-5 revised), and no Mesa, with a Vulkan-compliant GPU stack
+  written from scratch (V-31, V-35). Open are what C library the toolchain ships, and
+  which Vulkan version and how conformance is tested. `docs/12-toolchain.md` is rewritten.
 - **V-23, open:** a per-service maximum on what an open can make a service fund.
 - **V-24, V-25, V-26:** defaults that stand unless overturned: boot image format, entry
   state, and round robin with a 10 ms slice.

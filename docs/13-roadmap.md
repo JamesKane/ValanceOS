@@ -1,6 +1,6 @@
 # 13. Roadmap
 
-Status: draft 0, 2026-11-05. An order of work, without dates. Effort isn't estimated, because nothing has been built that could calibrate it.
+Status: draft 1, 2026-12-03. M5 and the acceptance criteria are updated for O-5 as revised: no POSIX layer, a native toolchain. An order of work, without dates. Effort isn't estimated, because nothing has been built that could calibrate it.
 
 ## Ordering principles
 
@@ -12,7 +12,7 @@ Status: draft 0, 2026-11-05. An order of work, without dates. Effort isn't estim
 ## Dependency sketch
 
 ```text
- M0 specs, interface ───┬─▶ M2 QEMU boot ─▶ M3 Store+net ─▶ M4 pixels ─▶ M5 hosted ─▶ M6 Vulkan ─▶ M7 boards+dev day ─▶ M8 desktop
+ M0 specs, interface ───┬─▶ M2 QEMU boot ─▶ M3 Store+net ─▶ M4 pixels ─▶ M5 native ─▶ M6 Vulkan ─▶ M7 boards+dev day ─▶ M8 desktop
                         │
  M1 host core ──────────┘
  (starts now)
@@ -24,7 +24,7 @@ Status: draft 0, 2026-11-05. An order of work, without dates. Effort isn't estim
 
 This set of documents, then the merge.
 
-- Owner rulings on [14](14-decisions.md), at least V-3 and V-7. V-1, V-2, V-5 and V-20 are closed.
+- Owner rulings on [14](14-decisions.md). V-2, V-3 and V-5 are closed. V-29 (no POSIX layer) retired V-1 and V-7, and V-31 replaced Mesa with a first-party GPU stack. V-30 is wanted before the toolchain's library is written.
 - qOS merge: done, 2026-11-05 ([02](02-kernel-contract.md)).
 - The kernel interface that sessions need: done, 2026-11-05 (Q-3, Q-4, Q-5, Q-24, Q-25).
 
@@ -41,6 +41,7 @@ No kernel required. Everything runs on Linux under `make test`.
 - `netd` core: lift `sys/tcp`, simulated network (AC-20).
 - `vaudit` (AC-27).
 - `machc`: the rest of Sky1's description, then the kernel manifest (`kernel/06`).
+- The native toolchain may start here: it is a host-testable program (T.21), and the count of what the tree asks of a compiler ([12](12-toolchain.md), "Open") needs no kernel.
 
 **Done when:** AC-18, AC-20 and AC-27 pass.
 
@@ -70,20 +71,24 @@ No kernel required. Everything runs on Linux under `make test`.
 
 **Done when:** rc runs in a window with a keyboard and mouse, and Scene Core can be killed and recover (AC-6).
 
-### M5: Hosted
+### M5: Native toolchain
 
-- `vlibc`, ELF loader, libc++.
-- Cross-build clang, lld (and optionally rustc). Run them in QEMU.
+There is no hosted personality to build (O-5). This milestone is the toolchain of [12](12-toolchain.md) instead.
 
-Mesa needs threads, a libc and `dlopen`, so this has to precede M6. It's why the shim comes before the GPU, against the instinct to leave compatibility until late.
+- Compiler, assembler, linker and librarian for AArch64, on the host first (T.21), with the self-build fixed point (T.26).
+- Support library, once V-30 is ruled.
+- The same tools running on Valance in QEMU, confined (T.27).
+- RISC-V 64 follows the kernel's port.
 
-**Done when:** clang compiles and links a native C23 program on Valance (AC-23 partly).
+Mesa needed the shim's C library, threads and `dlopen`, which is why this milestone sat before M6. Mesa is gone too (V-31). The order still holds for a new reason: the first-party GPU stack includes a shader compiler, and it is built with this toolchain.
+
+**Done when:** the native compiler, on Valance in QEMU, compiles and links a C23 program that runs, and its output matches the host's byte for byte (AC-23, and AC-17 in part).
 
 ### M6: Vulkan
 
 CDS §22 steps 3 to 6.
 
-- Mesa on Valance, lavapipe first, and WSI layer (CDS 8.14).
+- A first-party, Vulkan-compliant implementation (V-31, V-35), so that existing graphics code isn't rewritten, to the version V-36 settles: a CPU rasteriser first, which is what runs under QEMU and stands where lavapipe did, then the Mali driver and its shader compiler in M7. WSI is part of it, not a layer beside a foreign driver.
 - Memory timelines, Frame Pools, the Renderer as a separate domain.
 - Measure AC-2 **now**: this decides CDS D-4.
 - Resilience tests AC-3 to AC-8.
@@ -95,7 +100,7 @@ CDS §22 steps 3 to 6.
 
 - Sky1: supply server, AML, UEFI boot, SD, NVMe, RTL8125, USB, Linlon-D6 with a CPU-drawn frame, then G720 and Frame Pools.
 - Q8B after that.
-- Native editor, version control, plumber, debug front end. The tools that replace what O-10 takes away.
+- Native editor, version control, plumber, and the native debugger (T.14). The tools that replace what O-10 and O-5 take away.
 - AC-17 self-hosting.
 
 **Done when:** a developer works a full day on a Sky1 board, in Valance, on Valance.
@@ -115,13 +120,13 @@ CDS §20 holds AC-1 to AC-16. These continue that list. Thresholds are *(prov.)*
 
 | ID | Criterion | Target |
 |---|---|---|
-| AC-17 | Self-hosting | System lane rebuilt on Valance, bit-identical to the cross-build |
+| AC-17 | Self-hosting | System lane and toolchain rebuilt on Valance by the native toolchain, bit-identical to the same toolchain's output on the host (T.18) |
 | AC-18 | Commit safety | Checker explores all crash states of a small volume, with every safeguard shown caught |
 | AC-19 | Write amplification | Store-level amplification at or under 2.0 on a recorded desktop trace, per device profile |
 | AC-20 | Network hostility | Simulator with loss, reordering and hostile packets, plus fuzzing, with no panic or unbounded memory |
 | AC-21 | SDK budgets | Each program in [07](07-sdk.md) in CI, at or under budget |
-| AC-22 | Shim containment | No first-party binary links `vlibc`, except the named Mesa profile. Symbols match the list. Guests can't exceed native capability |
-| AC-23 | Guest confinement | A hostile proc macro given only a project directory reaches nothing else |
+| AC-22 | *Retired 2026-12-03.* Shim containment | There is no shim. AC-31 replaces it |
+| AC-23 | Build confinement | A hostile build step given only a project directory reaches nothing else (T.27) |
 | AC-24 | Terminal audit | No escape or control sequence in text-window output has any effect, and a fuzz run shows no state change. No pty symbol is present |
 | AC-25 | Debugging | Stock LLDB, from the host, stops, steps and inspects a Valance program, and opens a crash record |
 | AC-26 | Power loss | Rig test: 1,000 cuts on each tested SD and NVMe device, with every mount clean and showing a committed prefix |
@@ -129,6 +134,9 @@ CDS §20 holds AC-1 to AC-16. These continue that list. Thresholds are *(prov.)*
 | AC-28 | Boot to greeter | Reaches the greeter with no GPU stack, from the verified boot image |
 | AC-29 | Store under compiler | A full `make` build of a large C23 workspace works, with incremental rebuilds correct |
 | AC-30 | Availability | Killing the Store, `netd` or a driver under load leaves no client in undefined state |
+| AC-31 | No POSIX surface | No binary in the image imports or exports a symbol from a checked-in list of POSIX names, with a seeded offender shown caught |
+| AC-32 | Compiler fixed point | The native toolchain builds itself twice with identical results, and a seeded miscompilation breaks the comparison (T.26) |
+| AC-33 | Vulkan conformance | The first-party implementation passes the conformance tests for the version V-36 names, with the run's limits stated: which driver, and whether on the host or on Valance |
 
 ## What isn't scheduled
 
@@ -139,7 +147,8 @@ Wi-Fi (V-14), a web engine (V-12), Bluetooth, printing, cameras, the NPU, the VP
 | Risk | Why |
 |---|---|
 | The toolkit (`vl::ui`) | First-party C23 UI toolkit is multi-year work anywhere |
-| Mesa on Valance | A big C program, needing a custom C23 GPU service and firmware on a new OS |
+| The GPU stack | A conformant Vulkan implementation, a Mali driver and a shader compiler, written from scratch (V-31, V-35). Conformance is a far larger target than serving our own Renderer. Mesa's is the product of many years by many people. Nothing here is larger or less certain, and CDS §22 warns against meeting the GPU late |
+| The native toolchain | A compiler, assembler, linker, make and debugger, for two architectures, all first-party ([12](12-toolchain.md)) |
 | Kernel interface cost | Sessions work on a fake kernel, unpriced. M2 is the first real number |
 | The dependency rule's total cost | [10](10-dependency-policy.md) shows we write DNS, HTTP/2, QUIC and a toolkit ourselves |
 | Sky1's bus surviving aborts | Open in qOS. If it doesn't, Leases need rethinking there |

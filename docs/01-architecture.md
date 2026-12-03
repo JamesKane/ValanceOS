@@ -1,14 +1,14 @@
 # 01. Architecture
 
-Status: draft 1, 2026-12-03. Updated for the C23 implementation. qOS is merged ([02](02-kernel-contract.md)).
+Status: draft 1, 2026-12-03. Updated for the C23 implementation, and for O-5 as revised: no POSIX layer, a native toolchain. qOS is merged ([02](02-kernel-contract.md)).
 
 ## The system on one page
 
 ```text
  ┌───────────────────────────────────────────────────────────────────────────┐
- │ Applications                     Guests                                   │
- │ native, on vl::* and vcore       clang, lld, LLDB, GCC                    │
- │                                  on vlibc, confined                 (04)  │
+ │ Applications                     Toolchain                                │
+ │ native, on vl::* and vcore       compiler, assembler, linker, debugger    │
+ │                                  native, on vcore                   (12)  │
  ├───────────────────────────────────────────────────────────────────────────┤
  │ SDK  vl::ui draw gpu text window audio media                        (07)  │
  ├───────────────────────────────────────────────────────────────────────────┤
@@ -43,7 +43,7 @@ Everything above the kernel is a domain, and every line between boxes is a sessi
 | Machine description, generated types | qOS | `machc` works on partial descriptions of three chips |
 | Display, input, windows, capture, trust split | desktop (CDS) | Ported as [11](11-display-system.md) |
 | Session protocol | desktop (CDS §6), promoted here | Ported |
-| Core library, shim, Store, network, SDK, command environment, services, toolchain | New here | Draft 0, drawing on sibling projects |
+| Core library, Store, network, SDK, command environment, services, toolchain | New here | Draft 0, drawing on sibling projects. The shim is retired ([04](04-posix-shim.md)) |
 
 ## Where the sources meet, and where they disagree
 
@@ -52,13 +52,13 @@ The merge isn't only stacking. These are the conflicts found, and how each is re
 | Conflict | Resolution |
 |---|---|
 | CDS "uses Vulkan" against O-8 "reject Vulkan's verbosity" | No conflict once the layers are separate. Vulkan is the driver interface, used by the Renderer and `vl::gpu`. Application developers see `vl::draw` and `vl::gpu`. Raw Vulkan stays as an escape (U.10) |
-| CDS 1.3 rejects file descriptors and Unix sockets, while O-5 needs them | They exist only inside `vlibc`, in guests (P.1, P.3) |
+| CDS 1.3 rejects file descriptors and Unix sockets, while O-5 once needed them | Gone with the shim. They exist nowhere (O-5 revised, V-29) |
 | CDS 1.3 rejects well-known paths as authority, while Plan 9's `/net` and `/bin` are well-known paths | Names are per-domain and confer nothing. A shared spelling is a convention in each domain's table (R.15) |
 | CDS §6 typed sessions against Plan 9's "everything is a file" | Typed sessions are the mechanism, with an optional tree projection (V-2, closed) |
 | qOS 03: no third-party code in kernel, while O-9 permits shallow libraries | Both hold, in different tiers: none in the kernel, audited ones above ([10](10-dependency-policy.md)) |
-| O-9 against O-5: compilers can't pass any dependency budget | Treated as guests, outside the budget (V-1, closed) |
-| CDS 8.28: "the one large C dependency" | Now the largest of several named exceptions (X.8) |
-| P.2 (no native program links the shim) against Mesa in each GPU application's domain | A named exception with its own symbol list (P.2a, V-20, closed) |
+| O-9 against O-5: ported compilers can't pass any dependency budget | Gone. The toolchain is first-party and counts as our own code ([12](12-toolchain.md), T.25). V-1 is superseded |
+| CDS 8.28: Mesa as "the one large C dependency" | Overridden by the owner: the GPU stack is written from scratch (V-31) |
+| Mesa needs a C library, threads and dynamic loading, and there is no `vlibc` | No Mesa. Vulkan, the driver and the shader compiler are first-party, on `vcore` (V-31) |
 | CDS 4.1: Session Authority spawns, while rc spawns too | Spawn is a capability, and it attenuates. Session Authority spawns applications with identity. rc spawns children from its own authority (G.6) |
 | Only a parent can kill, while CDS and G.1 assume supervisors can | Supervisors MUST be parents, which needs the manifest to state a parent for each domain (Q-25) |
 | CDS §4 assumes system services exist, and qOS's boot manifest assumes a static set | Static fabric comes from the manifest, discovered devices from the device manager (G.8) |
@@ -82,11 +82,10 @@ The merge isn't only stacking. These are the conflicts found, and how each is re
 | Store | None | Tier 1 | Client data | Clients reconnect ([05](05-storage.md)) |
 | `netd` | None | Tier 1 | Availability; sees only ciphertext | Connections fail |
 | Scene Core | None | Tier 1 | Input routing, focus | Clients reconnect (CDS level 3) |
-| Renderer | Named modules | Mesa | Pixels only | Short glitch (CDS level 1) |
+| Renderer | Named modules | None: first-party Vulkan (V-31) | Pixels only | Short glitch (CDS level 1) |
 | Device drivers | MMIO helpers | Tier 1 | Rule 9: authority over their Master | Restart. Trusted base where unconfined |
-| GPU service | Mesa boundary | Mesa | Rule 9 | All contexts lost (CDS level 4b) |
+| GPU service | Named modules | Firmware blob only (X.15) | Rule 9 | All contexts lost (CDS level 4b) |
 | Applications | Their choice | Their choice | Nothing | Nothing else notices |
-| Guests | N/A | Anything | Nothing | Nothing else notices |
 
 The trusted base varies by board (CDS "Trust limits by board"). The build MUST generate this table per board from the machine description (qOS rule 9), because the honest answer on K3 is that every DMA-capable driver is in it.
 
@@ -138,17 +137,18 @@ Three subsystems independently arrive at the same shape for bulk data. It's wort
    kernel/                qk-core, qk-arch-*
    runtime/               bootimage, handoff, manifest (freestanding C23)
    tools/                 machc, vimage, import_maps.py
-   lib/                   vcore (wire, deposits, session, timers), vlibc, vl-*
+   lib/                   vcore (wire, deposits, session, timers), vl-*
    services/              supervisor, store, netd, authority, ...
    drivers/               nvme, virtio-*, xhci, linlon, ...
    desktop/               scene-core, renderer, scanout, wm, shell
    cmd/                   rc, and base commands
+   toolchain/             compiler, assembler, linker, make, debugger (12)
    third_party/           vendored and recorded (X.6, X.7)
    experiments/           qOS's, and new checkers
 ```
 
 - **A.16** One `Makefile` for first-party C23 code, with no network or package-registry access in the build (X.6).
-- **A.17** Kernel, bootloader, runtime, and services build on stock GCC 16 / Clang 23 (`-std=c23`) with `ld.lld` and `lld-link` for `aarch64-none-elf` and `aarch64-unknown-windows` (UEFI). Only guests need a ported POSIX libc ([12](12-toolchain.md)).
+- **A.17** Kernel, bootloader, runtime, and services build on stock GCC 16 / Clang 23 (`-std=c23`) with `ld.lld` and `lld-link` for `aarch64-none-elf` and `aarch64-unknown-windows` (UEFI). This is the bootstrap lane. The native toolchain builds the same tree later, and nothing needs a POSIX libc ([12](12-toolchain.md)).
 - **A.18** Modules are host-testable by default: logic sits behind an ops-struct interface (`QkPhys`, `VcCells`) with hardware or kernel injected. It's how `qk-core`, `bootimage`, `handoff`, and `vcore` work, and it's what makes host fuzzing and state-space checking fast.
 
 ## Verification approach
@@ -168,7 +168,7 @@ qOS's strongest idea is applied across the system.
 | Session protocol above that | Host unit tests (`lib/vcore/test_vcore.c`) and historical `session-check` | `lib/vcore/test_vcore.c` |
 | Compile-time rules | `// @bad` and `// @ok` compile-fail cases at release opt level | qOS 03 |
 | Dependency budget | `vaudit` | X.16 |
-| Shim surface | Symbol list | P.4 |
+| Native compiler | Self-build fixed point with a seeded miscompilation, and a differential build against stock compilers | T.26 |
 
 - **A.19** A safety check MUST be shown able to fail: each safeguard is removed, and the check must catch it. A property that has never fired may be vacuous. qOS found real bugs this way, in the model, in its properties and in the checker.
 

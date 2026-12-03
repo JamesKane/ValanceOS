@@ -8,19 +8,19 @@ An operating system written in modern C23, built around capabilities from the si
 
 | | Document | What it is | State |
 |---|---|---|---|
-| 00 | [Charter](docs/00-charter.md) | Decisions, principles, how to read the rest | Draft 0 |
+| 00 | [Charter](docs/00-charter.md) | Decisions, principles, how to read the rest | Draft 2 |
 | 01 | [Architecture](docs/01-architecture.md) | The whole system, and where the sources conflict | Draft 0 |
 | 02 | [Kernel contract](docs/02-kernel-contract.md) | What we need from the kernel, the merge audit, and what's next | Draft 1 |
 | 03 | [Core library](docs/03-core-library.md) | `vcore`, rejecting C's PDP-11 heritage | Draft 0 |
-| 04 | [POSIX shim](docs/04-posix-shim.md) | Just enough for the compiler stacks, with measured scope | Draft 0 |
+| 04 | [POSIX shim](docs/04-posix-shim.md) | Retired: there is no POSIX layer. Kept for its measurement and its clause numbers | Retired |
 | 05 | [Storage](docs/05-storage.md) | The Store: a flash-first file system | Draft 0 |
 | 06 | [Network](docs/06-network.md) | Connections to names, TLS in the application | Draft 0 |
 | 07 | [SDK](docs/07-sdk.md) | One API set, with line-count budgets | Draft 0 |
 | 08 | [Command environment](docs/08-command-environment.md) | rc, text windows, no terminals | Draft 0 |
 | 09 | [System services](docs/09-system-services.md) | The glue: boot, devices, packages, keys, time, logs, audio | Draft 0 |
-| 10 | [Dependency policy](docs/10-dependency-policy.md) | Third-party C/guest dependency rules, made checkable | Draft 1 |
+| 10 | [Dependency policy](docs/10-dependency-policy.md) | Third-party C dependency rules, made checkable | Draft 1 |
 | 11 | [Display system](docs/11-display-system.md) | CDS: the desktop shell | Draft 0.4 |
-| 12 | [Toolchain](docs/12-toolchain.md) | Building Valance in C23, and porting clang, LLVM, and LLDB | Draft 1 |
+| 12 | [Toolchain](docs/12-toolchain.md) | Building Valance in C23, and the native C toolchain that replaces any POSIX layer | Draft 2 |
 | 13 | [Roadmap](docs/13-roadmap.md) | Order of work, and acceptance criteria | Draft 0 |
 | 14 | [Open decisions](docs/14-decisions.md) | What's undecided, each with a recommendation | Live |
 

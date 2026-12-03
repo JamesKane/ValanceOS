@@ -39,7 +39,7 @@ We searched and found no evidence of consumer SSDs shipping FDP, nor of mainstre
 ## Architecture
 
 ```text
-   clients: vcore::store, vlibc, rc through Tree
+   clients: vcore::store, rc through Tree
         │ sessions (typed; bulk data in shared Memory)
  ┌──────▼────────────────────────────────────────────┐
  │ stored        one domain per volume                │
@@ -86,7 +86,7 @@ We searched and found no evidence of consumer SSDs shipping FDP, nor of mainstre
   | `Durable` | As `Ordered`, and it survives power loss | One commit and flush |
   | `Volatile` | None; contents may vanish on crash, for scratch data | No log |
 
-  The default is `Ordered`, with a group commit every 5 s *(prov.)*. `fsync` in the shim is `Durable`.
+  The default is `Ordered`, with a group commit every 5 s *(prov.)*.
 - **S.16** A client transaction MAY span several objects, within limits on size and time. A multi-file atomic update, such as installing a package or saving a document with its index, is one call. This is what Unix can't express, and why applications use `rename` tricks. Long-running transactions are refused rather than allowed to pin segments.
 
 ## Encryption
@@ -99,7 +99,7 @@ Flash makes confidentiality harder and copy-on-write makes it easier. An FTL kee
 ## Objects
 
 - **S.19** The Store holds **objects**: contents plus typed attributes. A directory is an index from UTF-8 names to objects. Names are normalised for comparison only, and stored as given. Objects have 64-bit ids that are never reused. *(Normalisation form: open.)*
-- **S.20** Symbolic links are a kind of object, kept for the toolchain (P.9). No hard links: one entry, one object, which keeps rename and parent lookups simple (NeoVectra). Reference-counted clones (reflinks) exist instead, since CoW gives them for free.
+- **S.20** Symbolic links are a kind of object. They were kept for ported build tools under P.9, which is retired, so whether they stay is open (V-34). No hard links: one entry, one object, which keeps rename and parent lookups simple (NeoVectra). Reference-counted clones (reflinks) exist instead, since CoW gives them for free.
 - **S.21** Small attributes are stored inline, and declared indices and **live queries** are provided as in BeFS and Taisce: a query is a session that delivers a change stream. Desktop search, mail-as-files and recent-documents build on this rather than crawling. Indices are maintained in the same transaction as the change they describe. *[Proven: BFS; Adapted: on CoW]*
 - **S.22** Mapping is through Pager Memory (Q-13). The Store is the pager for its files, and a mapped file shares its pages with the cache. `Private` mappings copy on write. Writing through a mapping lands at a commit, so it isn't durable until a transaction says so.
 - **S.23** Inline data: values below about 2 KiB *(prov.)* live in the tree with no data block. Many desktop files are tiny, and this avoids a 16 KiB block per file. Compression, where enabled, is per extent. `lz4_flex` is measured at 0 dependencies, and compressing also reduces wear.
@@ -123,7 +123,7 @@ From gefs, in both projects: one key-value forest holds everything; a snapshot i
 
 ## Authority
 
-- **S.28** A file capability names one object or subtree, with rights: read, write, create, delete, snapshot, attributes, map, execute. Rights only fall (`attenuate`). The Store has no owners or modes as authority. Modes exist only as stored data for the shim (P.9).
+- **S.28** A file capability names one object or subtree, with rights: read, write, create, delete, snapshot, attributes, map, execute. Rights only fall (`attenuate`). The Store has no owners or modes as authority. Modes were stored data for the shim alone (P.9, retired), and are expected to go (V-34).
 - **S.29** Applications get a private store by default, and reach anything else through a powerbox pick (CDS 5.4) or a Grant (CDS 5.6). A selector can name a future object.
 - **S.30** Revoking a capability fails the session's objects with `Revoked`, as CDS 5.9 says. Writes in flight commit or abort as a whole.
 - **S.31** Quota: space is charged to the capability's account, so one application can't fill the volume for others (CDS 5.11).

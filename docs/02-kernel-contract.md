@@ -76,7 +76,7 @@ Each entry says how it fits the existing object model. None adds a thirteenth ob
 | Q-12 | **Debug capability.** Stop and resume threads, read and write registers including FP and SIMD, read and write memory, single-step, hardware breakpoints, and events to an Endpoint | `debugd` (T.10), crash capture | **Blocking** for debugging | `Child` can't be sent, so a parent mints a separate sendable capability. A debugger holding a stopped driver past its deadline is safe: holders are already non-cooperative in the checker, and the driver takes a fault on resume |
 | Q-13 | **User-mode pager.** A Memory whose missing pages come from a server | File mapping (S.22), lazy loading, compilers | **Blocking** for the toolchain | The largest request. Pager-backed pages MUST NOT reach a Master unless pinned, and a dead or stalled pager needs a defined outcome for the faulting thread. Needs its own checker module |
 | Q-14 | **Fault delivery.** To a handler in the domain, or a supervisor Endpoint | Crash capture (G.19), stack guards. Also defines what rule 5's "a page fault in one process" actually does | High | Message on an Endpoint |
-| Q-15 | **Execute mappings** under a right, W^X | Any program loader, proc macros (P.14) | **Blocking** | A right on Memory, in the `R` parameter's style |
+| Q-15 | **Execute mappings** under a right, W^X | Any program loader | **Blocking** | A right on Memory, in the `R` parameter's style |
 | Q-16 | **Address-space control.** Reserve, fixed address, partial protect and unmap, guard pages | Stacks, allocators, ELF loading, `mmap` | **Blocking** | `map` and `unmap` exist in the table. `qos` has only whole-object maps |
 | Q-17 | **Build a child's address space.** Narrowed: `spawn` exists, and takes one `image`, which `kernel/07` now states. ELF parsing belongs in user space (G.6), so a parent needs to map into the child, and set entry, stack and thread pointer | Spawn (C.17) | **Blocking** | Extends `Own<CanSpawn>` |
 | Q-18 | **Thread state.** `thread_start` with entry, stack and thread pointer; FP, SVE and RVV context; core classes | TLS, everything | **Blocking** | With Q-7 |
@@ -106,7 +106,7 @@ Also carried from `kernel/` and needing a decision here:
 | Terminals | None anywhere (O-10) |
 | Sockets, packets | `netd` |
 | Page cache | The Store (S.24) |
-| `fork` | Not offered (P.7) |
+| `fork` | Not offered (C.17) |
 | Timelines | Memory records (CDS 8.21) |
 
 ## Provenance

@@ -50,7 +50,7 @@ qOS and CDS each assumed something the other didn't provide. This is the map.
 
 There's a circularity in the boot order, and it needs a stated answer. Decrypting the system volume needs a passphrase. A passphrase needs trusted UI. Trusted UI needs a display stack and fonts, which live on the volume.
 
-- **G.0** The boot image MUST contain everything needed to reach the greeter: drivers, CDS core, greeter, fonts. It's verified, unencrypted and read-only, and user data stays behind the unlock. The Store then mounts. *(Size of this image is unknown, and Mesa is the likely bulk. CPU rendering (U.8) can draw a greeter without the GPU stack.)*
+- **G.0** The boot image MUST contain everything needed to reach the greeter: drivers, CDS core, greeter, fonts. It's verified, unencrypted and read-only, and user data stays behind the unlock. The Store then mounts. *(Size of this image is unknown, and the GPU stack is the likely bulk. CPU rendering (U.8) can draw a greeter without the GPU stack.)*
 
 ## Supervision
 
@@ -133,4 +133,4 @@ Four things that an ordinary user would call essential, and for which the curren
 1. **A web engine** (V-12). No known engine satisfies the dependency policy. A desktop without a browser isn't useful to most people.
 2. **Wi-Fi** (V-14).
 3. **The media stack**: the VPU drivers exist as specs only, and patents shape what ships.
-4. **Applications.** The CDS research is blunt: ecosystem starvation kills good designs. A POSIX shim limited to toolchains (O-5), no terminal apps (O-10), and no web engine together mean Valance starts with almost no third-party software. It's a coherent position for a system of this kind, and it's worth saying out loud early.
+4. **Applications.** The CDS research is blunt: ecosystem starvation kills good designs. No POSIX layer at all (O-5), a C compiler as the only compiler on the system ([12](12-toolchain.md)), no terminal apps (O-10), and no web engine together mean Valance starts with no third-party software except what is written or ported to its own interfaces. It's a coherent position for a system of this kind, and it's worth saying out loud early.

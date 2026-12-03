@@ -24,6 +24,8 @@ Limits:
 
 Reads dynamic imports with `nm -D --undefined-only`, keeps `@GLIBC_` symbols, and sorts them into categories with regular expressions. `libc-imports.json` has the full lists, per tool and per category. Binary paths are in the script, and are specific to this machine.
 
+This is a historical record. The shim it sized was retired on 2026-12-03 ([04](../04-posix-shim.md)), and the numbers now show what was declined.
+
 Limits, also stated in [04](../04-posix-shim.md):
 
 - It's a **ceiling on names**, not a measure of use.
