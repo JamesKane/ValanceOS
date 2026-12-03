@@ -119,7 +119,7 @@ uint32_t qk_rt_level(void) {
     qk_rt_put("\r\nQK-PANIC ");
     qk_rt_put(why);
     qk_rt_put("\r\n");
-    qk_arch_power_off(g_level);
+    qk_arch_power_off(g_level, true);
 }
 
 static uint64_t ram_read(void *ctx, uint64_t t, size_t i) {
@@ -646,5 +646,5 @@ static bool expire_waits(uint64_t now) {
     qk_rt_field("reclaimed", g_reclaimed_pages);
     qk_rt_field("free", qk_frames_left(&g_frames));
     qk_rt_put("\r\n");
-    qk_arch_power_off(g_level);
+    qk_arch_power_off(g_level, false);
 }

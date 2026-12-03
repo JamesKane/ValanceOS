@@ -41,8 +41,10 @@ it writes before returning it, so there's one set of rules.
 ## What's refused
 
 `vimage` refuses what the format can't carry, because a silent drop would boot
-something else: thread-local data (Q-18), and anything dynamic (V-17). It starts a
-segment at its page with zeros, so no ELF header or neighbouring section comes along.
+something else: thread-local data (Q-18), and anything dynamic (V-17). It also
+refuses unknown chip names (anything not listed in `runtime/manifest/chips.h`)
+and any ELF whose architecture does not match the chip. It starts a segment at
+its page with zeros, so no ELF header or neighbouring section comes along.
 
 ## Measured
 
@@ -64,7 +66,7 @@ segment at its page with zeros, so no ELF header or neighbouring section comes a
 - **Only a test kernel has been loaded** (08). No segment has been mapped with its
   flags, and no domain has been started from one.
 - **No TLS.** Thread-local storage (`PT_TLS`) needs Q-18 and a field here. Version 2.
-- **aarch64 only.** A bundle doesn't state its ISA: its chip implies it.
+- **aarch64 and riscv64.** A bundle doesn't state its ISA: its chip implies it, and `vimage` enforces that every ELF matches the chip.
 - **One author.** The format, the tests and the mutants are the same hand's work,
   which is weaker than a review (04).
 

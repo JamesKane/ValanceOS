@@ -2012,10 +2012,16 @@ int main(int argc, char **argv) {
     size_t bad = 0;
     for (size_t i = 0; i < VALANCE_CHIPS_LEN; ++i) {
         const char *name = VALANCE_CHIPS[i].name;
+        const char *want_isa = VALANCE_CHIPS[i].elf_machine == CHIP_ELF_RISCV64 ? "riscv64" : "aarch64";
         char *path = xasprintf("%s/%s.mach", dir, name);
         NodeVec nodes = load_file(path);
         free(path);
         Chip c = read_chip(&nodes, maps);
+        if (!c.isa || strcmp(c.isa, want_isa) != 0) {
+            fprintf(stderr, "%s: isa '%s' does not match chips.h ('%s')\n",
+                    name, c.isa ? c.isa : "(none)", want_isa);
+            ++bad;
+        }
         place(&c);
         StrVec errs = check_chip(&c, classes, nclasses);
         for (size_t j = 0; j < errs.len; ++j) fprintf(stderr, "%s: %s\n", name, errs.items[j]);

@@ -49,9 +49,10 @@ void qk_arch_putc(uint8_t c) {
     *(volatile uint8_t *)(uintptr_t)UART = c;
 }
 
-[[noreturn]] void qk_arch_power_off(uint32_t level) {
+[[noreturn]] void qk_arch_power_off(uint32_t level, bool panic) {
     (void)level;
-    sbi_call(0x5352'5354ULL, 0, 0, 0); // SBI SRST: SHUTDOWN, NO_REASON
+    // SBI SRST: reset_type = 0 (SHUTDOWN), reset_reason = 1 (SYSTEM_FAILURE) or 0 (NO_REASON).
+    sbi_call(0x5352'5354ULL, 0, 0, panic ? 1ULL : 0ULL);
     while (true) __asm__ volatile("wfi");
 }
 
@@ -189,5 +190,5 @@ uint64_t rv_user_trap(void) {
     qk_rt_field("stval", stval);
     qk_rt_field("sepc", sepc);
     qk_rt_put("\r\n");
-    qk_arch_power_off(qk_rt_level());
+    qk_arch_power_off(qk_rt_level(), true);
 }

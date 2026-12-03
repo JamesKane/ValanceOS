@@ -306,7 +306,7 @@ int main(int argc, char **argv) {
         return list_bundle(argv[2]);
     }
     if (argc < 4) {
-        fprintf(stderr, "vimage: usage: vimage <chip> <out> name=program[:stack-bytes] ... | vimage --list <bundle>\n");
+        fprintf(stderr, "vimage: usage: vimage <known-chip> <out> name=program[:stack-bytes] ... | vimage --list <bundle>\n");
         return 1;
     }
     const char *chip = argv[1];

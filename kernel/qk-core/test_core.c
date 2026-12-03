@@ -386,6 +386,7 @@ static void test_sched_and_sys(void) {
     CHECK(qk_arch_classify_trap(0x00ULL << 26) == QK_TRAP_ILLEGAL, "aa64 unknown");
     CHECK(qk_arch_classify_trap(0x18ULL << 26) == QK_TRAP_ILLEGAL, "aa64 msr trap");
     CHECK(qk_arch_classify_trap(0x01ULL << 26) == QK_TRAP_OTHER, "aa64 wfi other");
+    static_assert(AARCH64_TIMER_LINE == 27);
     CHECK(qk_arch_classify_irq(AARCH64_TIMER_LINE) == QK_IRQ_TIMER, "aa64 vtimer");
     CHECK(qk_arch_classify_irq(1020) == QK_IRQ_SPURIOUS, "aa64 spurious 1020");
     CHECK(qk_arch_classify_irq(1023) == QK_IRQ_SPURIOUS, "aa64 spurious 1023");

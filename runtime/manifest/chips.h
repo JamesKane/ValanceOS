@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// Canonical table of supported machine chips and their ELF e_machine values.
-// Shared by tools/machc and tools/vimage so neither can drift from the other.
+// Shared chip-to-ISA table for tools/machc and tools/vimage so both agree on
+// which chips exist and which ELF e_machine each chip accepts.
 #pragma once
 
 #include <stddef.h>

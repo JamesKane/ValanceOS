@@ -19,7 +19,7 @@ typedef struct {
 // ---- Implemented by kernel/qk-arch-<isa>/ ----------------------------------
 
 void qk_arch_putc(uint8_t c);
-[[noreturn]] void qk_arch_power_off(uint32_t level);
+[[noreturn]] void qk_arch_power_off(uint32_t level, bool panic);
 
 // Map arch-specific MMIO devices (UART, interrupt controller, etc.) into
 // kernel_root, and return the lowest device address for the user/kernel floor.

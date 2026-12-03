@@ -47,7 +47,8 @@ void qk_arch_putc(uint8_t c) {
     *(volatile uint32_t *)(uintptr_t)UART = (uint32_t)c;
 }
 
-[[noreturn]] void qk_arch_power_off(uint32_t level) {
+[[noreturn]] void qk_arch_power_off(uint32_t level, bool panic) {
+    (void)panic;
     register uint64_t x0 __asm__("x0") = 0x8400'0008ULL;
     if (level == 2) __asm__ volatile("smc #0" ::"r"(x0));
     else __asm__ volatile("hvc #0" ::"r"(x0));
@@ -262,5 +263,5 @@ uint64_t el0_irq(void) {
     qk_rt_field("far", far);
     qk_rt_field("elr", elr);
     qk_rt_put("\r\n");
-    qk_arch_power_off(qk_rt_level());
+    qk_arch_power_off(qk_rt_level(), true);
 }

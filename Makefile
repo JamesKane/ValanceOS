@@ -12,14 +12,14 @@ WARN_FLAGS := -Wall -Wextra -Wpedantic -Werror -Wswitch-enum -Wshadow -Wconversi
               -Wstrict-prototypes -Wmissing-prototypes -Wundef -Wvla -Wimplicit-fallthrough -Wcast-qual \
               -Wformat=2 -Wnull-dereference -Wdouble-promotion
 COMMON_FLAGS := -std=c23 -O2 $(WARN_FLAGS)
-HOST_CFLAGS := $(COMMON_FLAGS)
-UEFI_CFLAGS := --target=aarch64-unknown-windows $(COMMON_FLAGS) -ffreestanding -fno-stack-protector -mno-stack-arg-probe
-AARCH64_CFLAGS := --target=aarch64-none-elf $(COMMON_FLAGS) -ffreestanding -fno-asynchronous-unwind-tables \
+HOST_CFLAGS = $(COMMON_FLAGS) -MMD -MP -MF $@.d
+UEFI_CFLAGS := --target=aarch64-unknown-windows $(COMMON_FLAGS) -MMD -MP -ffreestanding -fno-stack-protector -mno-stack-arg-probe
+AARCH64_CFLAGS := --target=aarch64-none-elf $(COMMON_FLAGS) -MMD -MP -ffreestanding -fno-asynchronous-unwind-tables \
                   -fno-stack-protector -fno-pic -fno-pie -ffunction-sections -fdata-sections
 KERN_CFLAGS := $(AARCH64_CFLAGS) -mgeneral-regs-only -mstrict-align -fno-jump-tables
-RV64_CFLAGS := --target=riscv64-none-elf -march=rv64gc -mabi=lp64 -mcmodel=medany $(COMMON_FLAGS) -ffreestanding \
+RV64_CFLAGS := --target=riscv64-none-elf -march=rv64gc -mabi=lp64 -mcmodel=medany $(COMMON_FLAGS) -MMD -MP -ffreestanding \
                -fno-asynchronous-unwind-tables -fno-stack-protector -ffunction-sections -fdata-sections
-RV64_UEFI_CFLAGS := --target=riscv64-none-elf -march=rv64gc -mabi=lp64d -mcmodel=medany -fpic $(COMMON_FLAGS) \
+RV64_UEFI_CFLAGS := --target=riscv64-none-elf -march=rv64gc -mabi=lp64d -mcmodel=medany -fpic $(COMMON_FLAGS) -MMD -MP \
                     -ffreestanding -fno-asynchronous-unwind-tables -fno-stack-protector -ffunction-sections -fdata-sections
 RV64_KERN_CFLAGS := $(RV64_CFLAGS) -fno-pic -fno-pie -fno-jump-tables
 
@@ -37,12 +37,12 @@ $(BUILD) $(BUILD)/boot $(BUILD)/test $(BUILD)/gen $(BUILD)/kernel:
 # ---- Host tools ------------------------------------------------------------
 
 vimage: $(BUILD)/vimage
-$(BUILD)/vimage: tools/vimage/vimage.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c | $(BUILD)
-	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+$(BUILD)/vimage: tools/vimage/vimage.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c runtime/manifest/chips.h | $(BUILD)
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.c,$^) -o $@
 
 machc: $(BUILD)/machc
-$(BUILD)/machc: tools/machc/machc.c | $(BUILD)
-	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+$(BUILD)/machc: tools/machc/machc.c runtime/manifest/chips.h | $(BUILD)
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.c,$^) -o $@
 
 $(BUILD)/gen/virt_manifest.c $(BUILD)/gen/virt_rv64_manifest.c &: $(BUILD)/machc machine/virt.mach machine/virt_rv64.mach machine/classes.mach | $(BUILD)/gen
 	./$(BUILD)/machc machine $(BUILD)/gen
@@ -240,31 +240,31 @@ $(BUILD)/kernel/qk-rv64: $(QK_RV64_OBJS)
 # ---- Host unit tests -------------------------------------------------------
 
 $(BUILD)/test/test_bootimage: runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c runtime/bootimage/test_format.c | $(BUILD)/test
-	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.c,$^) -o $@
 
 $(BUILD)/test/test_handoff: runtime/handoff/handoff.c runtime/handoff/test_format.c | $(BUILD)/test
-	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.c,$^) -o $@
 
 $(BUILD)/test/test_manifest: runtime/manifest/manifest.c runtime/manifest/test_manifest.c | $(BUILD)/test
-	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.c,$^) -o $@
 
 $(BUILD)/test/test_qk_core_aarch64: kernel/qk-core/frames.c kernel/qk-arch-aarch64/mmu.c kernel/qk-arch-aarch64/decode.c kernel/qk-core/load.c kernel/qk-core/sched.c kernel/qk-core/sys.c kernel/qk-core/domains.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c kernel/qk-core/test_core.c | $(BUILD)/test
-	$(HOST_CC) $(HOST_CFLAGS) -DQK_MMU_AARCH64 $^ -o $@
+	$(HOST_CC) $(HOST_CFLAGS) -DQK_MMU_AARCH64 $(filter %.c,$^) -o $@
 
 $(BUILD)/test/test_qk_core_rv64: kernel/qk-core/frames.c kernel/qk-arch-riscv64/mmu.c kernel/qk-arch-riscv64/decode.c kernel/qk-core/load.c kernel/qk-core/sched.c kernel/qk-core/sys.c kernel/qk-core/domains.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c kernel/qk-core/test_core.c | $(BUILD)/test
-	$(HOST_CC) $(HOST_CFLAGS) -DQK_MMU_RISCV64 $^ -o $@
+	$(HOST_CC) $(HOST_CFLAGS) -DQK_MMU_RISCV64 $(filter %.c,$^) -o $@
 
 $(BUILD)/test/test_domains: kernel/qk-core/domains.c kernel/qk-core/test_domains.c | $(BUILD)/test
-	$(HOST_CC) $(HOST_CFLAGS) -DQK_CHECK_FLAWS $^ -o $@
+	$(HOST_CC) $(HOST_CFLAGS) -DQK_CHECK_FLAWS $(filter %.c,$^) -o $@
 
 $(BUILD)/test/test_ipc: kernel/qk-core/domains.c kernel/qk-core/ipc.c kernel/qk-core/test_ipc.c | $(BUILD)/test
-	$(HOST_CC) $(HOST_CFLAGS) -DQK_CHECK_FLAWS $^ -o $@
+	$(HOST_CC) $(HOST_CFLAGS) -DQK_CHECK_FLAWS $(filter %.c,$^) -o $@
 
 $(BUILD)/test/test_lease: kernel/qk-core/lease.c kernel/qk-core/test_lease.c | $(BUILD)/test
-	$(HOST_CC) $(HOST_CFLAGS) -DQK_CHECK_FLAWS $^ -o $@
+	$(HOST_CC) $(HOST_CFLAGS) -DQK_CHECK_FLAWS $(filter %.c,$^) -o $@
 
 $(BUILD)/test/test_vcore: lib/vcore/wire.c lib/vcore/deposits.c lib/vcore/session.c lib/vcore/timers.c lib/vcore/test_vcore.c | $(BUILD)/test
-	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.c,$^) -o $@
 
 TESTS := $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/test_manifest \
          $(BUILD)/test/test_qk_core_aarch64 $(BUILD)/test/test_qk_core_rv64 $(BUILD)/test/test_domains \
@@ -317,6 +317,8 @@ tidy: compdb $(BUILD)/gen/virt_manifest.c
 	$(CLANG_TIDY) -p $(BUILD) --quiet $(filter %.c,$(C_SOURCES))
 
 lint: format-check tidy
+
+-include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
 
 clean:
 	rm -rf $(BUILD)
