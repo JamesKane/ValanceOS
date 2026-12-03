@@ -12,7 +12,11 @@ WARN_FLAGS := -Wall -Wextra -Wpedantic -Werror -Wswitch-enum -Wshadow -Wconversi
               -Wstrict-prototypes -Wmissing-prototypes -Wundef -Wvla -Wimplicit-fallthrough -Wcast-qual \
               -Wformat=2 -Wnull-dereference -Wdouble-promotion
 COMMON_FLAGS := -std=c23 -O2 $(WARN_FLAGS)
-HOST_CFLAGS := $(COMMON_FLAGS) -MMD -MP
+HOST_CFLAGS := $(COMMON_FLAGS)
+HOST_DEPFLAGS := -MMD -MP
+# Host links get HOST_CFLAGS too, so a flag needed at both steps (-fsanitize, -flto,
+# --coverage) can be given once: make HOST_CFLAGS='-std=c23 -O1 -g -fsanitize=address'
+HOST_LDFLAGS ?=
 UEFI_CFLAGS := --target=aarch64-unknown-windows $(COMMON_FLAGS) -MMD -MP -ffreestanding -fno-stack-protector -mno-stack-arg-probe
 AARCH64_CFLAGS := --target=aarch64-none-elf $(COMMON_FLAGS) -MMD -MP -ffreestanding -fno-asynchronous-unwind-tables \
                   -fno-stack-protector -fno-pic -fno-pie -ffunction-sections -fdata-sections
@@ -40,32 +44,32 @@ $(BUILD) $(BUILD)/boot $(BUILD)/test $(BUILD)/gen $(BUILD)/kernel:
 
 $(BUILD)/host/%.o: %.c
 	@mkdir -p $(dir $@)
-	$(HOST_CC) $(HOST_CFLAGS) -c $< -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(HOST_DEPFLAGS) -c $< -o $@
 
 $(BUILD)/host-aa64/%.o: %.c
 	@mkdir -p $(dir $@)
-	$(HOST_CC) $(HOST_CFLAGS) -DQK_MMU_AARCH64 -c $< -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(HOST_DEPFLAGS) -DQK_MMU_AARCH64 -c $< -o $@
 
 $(BUILD)/host-rv64/%.o: %.c
 	@mkdir -p $(dir $@)
-	$(HOST_CC) $(HOST_CFLAGS) -DQK_MMU_RISCV64 -c $< -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(HOST_DEPFLAGS) -DQK_MMU_RISCV64 -c $< -o $@
 
 $(BUILD)/host-flaws/%.o: %.c
 	@mkdir -p $(dir $@)
-	$(HOST_CC) $(HOST_CFLAGS) -DQK_CHECK_FLAWS -c $< -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(HOST_DEPFLAGS) -DQK_CHECK_FLAWS -c $< -o $@
 
 # ---- Host tools ------------------------------------------------------------
 
 VIMAGE_SRCS := tools/vimage/vimage.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c
 vimage: $(BUILD)/vimage
 $(BUILD)/vimage: $(addprefix $(BUILD)/host/,$(VIMAGE_SRCS:.c=.o)) | $(BUILD)
-	$(HOST_CC) $(filter %.o,$^) -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 machc: $(BUILD)/machc
 $(BUILD)/machc: $(BUILD)/host/tools/machc/machc.o | $(BUILD)
-	$(HOST_CC) $(filter %.o,$^) -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
-$(BUILD)/gen/virt_manifest.c $(BUILD)/gen/virt_rv64_manifest.c &: $(BUILD)/machc machine/virt.mach machine/virt_rv64.mach machine/classes.mach | $(BUILD)/gen
+$(BUILD)/gen/virt_manifest.c $(BUILD)/gen/virt_rv64_manifest.c &: $(BUILD)/machc $(wildcard machine/*.mach machine/maps/*.map) | $(BUILD)/gen
 	./$(BUILD)/machc machine $(BUILD)/gen
 
 # ---- UEFI Loader (AArch64 PE/COFF) -----------------------------------------
@@ -262,39 +266,39 @@ $(BUILD)/kernel/qk-rv64: $(QK_RV64_OBJS)
 
 TEST_BI_SRCS := runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c runtime/bootimage/test_format.c
 $(BUILD)/test/test_bootimage: $(addprefix $(BUILD)/host/,$(TEST_BI_SRCS:.c=.o)) | $(BUILD)/test
-	$(HOST_CC) $(filter %.o,$^) -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TEST_HO_SRCS := runtime/handoff/handoff.c runtime/handoff/test_format.c
 $(BUILD)/test/test_handoff: $(addprefix $(BUILD)/host/,$(TEST_HO_SRCS:.c=.o)) | $(BUILD)/test
-	$(HOST_CC) $(filter %.o,$^) -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TEST_MAN_SRCS := runtime/manifest/manifest.c runtime/manifest/test_manifest.c
 $(BUILD)/test/test_manifest: $(addprefix $(BUILD)/host/,$(TEST_MAN_SRCS:.c=.o)) | $(BUILD)/test
-	$(HOST_CC) $(filter %.o,$^) -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TEST_CORE_AA64_SRCS := kernel/qk-core/frames.c kernel/qk-arch-aarch64/mmu.c kernel/qk-arch-aarch64/decode.c kernel/qk-core/load.c kernel/qk-core/sched.c kernel/qk-core/sys.c kernel/qk-core/domains.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c kernel/qk-core/test_core.c
 $(BUILD)/test/test_qk_core_aarch64: $(addprefix $(BUILD)/host-aa64/,$(TEST_CORE_AA64_SRCS:.c=.o)) | $(BUILD)/test
-	$(HOST_CC) $(filter %.o,$^) -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TEST_CORE_RV64_SRCS := kernel/qk-core/frames.c kernel/qk-arch-riscv64/mmu.c kernel/qk-arch-riscv64/decode.c kernel/qk-core/load.c kernel/qk-core/sched.c kernel/qk-core/sys.c kernel/qk-core/domains.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c kernel/qk-core/test_core.c
 $(BUILD)/test/test_qk_core_rv64: $(addprefix $(BUILD)/host-rv64/,$(TEST_CORE_RV64_SRCS:.c=.o)) | $(BUILD)/test
-	$(HOST_CC) $(filter %.o,$^) -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TEST_DOM_SRCS := kernel/qk-core/domains.c kernel/qk-core/test_domains.c
 $(BUILD)/test/test_domains: $(addprefix $(BUILD)/host-flaws/,$(TEST_DOM_SRCS:.c=.o)) | $(BUILD)/test
-	$(HOST_CC) $(filter %.o,$^) -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TEST_IPC_SRCS := kernel/qk-core/domains.c kernel/qk-core/ipc.c kernel/qk-core/test_ipc.c
 $(BUILD)/test/test_ipc: $(addprefix $(BUILD)/host-flaws/,$(TEST_IPC_SRCS:.c=.o)) | $(BUILD)/test
-	$(HOST_CC) $(filter %.o,$^) -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TEST_LEASE_SRCS := kernel/qk-core/lease.c kernel/qk-core/test_lease.c
 $(BUILD)/test/test_lease: $(addprefix $(BUILD)/host-flaws/,$(TEST_LEASE_SRCS:.c=.o)) | $(BUILD)/test
-	$(HOST_CC) $(filter %.o,$^) -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TEST_VCORE_SRCS := lib/vcore/wire.c lib/vcore/deposits.c lib/vcore/session.c lib/vcore/timers.c lib/vcore/test_vcore.c
 $(BUILD)/test/test_vcore: $(addprefix $(BUILD)/host/,$(TEST_VCORE_SRCS:.c=.o)) | $(BUILD)/test
-	$(HOST_CC) $(filter %.o,$^) -o $@
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TESTS := $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/test_manifest \
          $(BUILD)/test/test_qk_core_aarch64 $(BUILD)/test/test_qk_core_rv64 $(BUILD)/test/test_domains \

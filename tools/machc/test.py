@@ -2,7 +2,7 @@
 """machc's own controls. Each file in machine/bad has lines ending `# @bad` or
 `# @ok`, as the compile-fail cases do. The control must pass every check, and
 the bad variant must fail with the error named on its `# expect:` line."""
-import subprocess, sys, tempfile
+import re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory() as t:
@@ -44,11 +44,44 @@ with tempfile.TemporaryDirectory() as t:
         if rc != 0:
             wrong += 1
             print(f"{f.stem}: rc={rc} {out[:120]!r}, wanted rc=0")
-    # Known chip whose isa disagrees with runtime/manifest/chips.h must be rejected.
-    bad_isa = (ROOT / "machine/virt.mach").read_text().replace("isa aarch64", "isa riscv64", 1)
+    # A known chip whose isa disagrees with runtime/manifest/chips.h must be rejected.
+    virt = (ROOT / "machine/virt.mach").read_text()
+    def edited(pattern, repl):
+        out, n = re.subn(pattern, repl, virt, count=1, flags=re.M)
+        if n != 1: sys.exit(f"machine/virt.mach has no line matching {pattern!r}; fix this test")
+        return out
+    bad_isa = edited(r"^(\s*)isa\s+aarch64\b", r"\1isa riscv64")
+    bad_name = edited(r"^machine\s+virt\b", "machine virt2")
     rc, out = run(bad_isa)
-    if rc != 1 or "does not match chips.h" not in out:
+    if rc != 1 or "isa 'riscv64' does not match chips.h ('aarch64')" not in out:
         wrong += 1
-        print(f"virt-bad-isa: rc={rc} {out[:120]!r}, wanted rc=1 and chips.h mismatch")
+        print(f"virt-bad-isa: rc={rc} {out[:120]!r}, wanted rc=1 and the chips.h isa mismatch")
+    # The generate path: a chip that fails must get no manifest, not even a stale one
+    # from an earlier run, while the other chips still get theirs. Both a wrong isa and
+    # a machine name that doesn't match the file's chip have to fail.
+    def generate(name, virt_text, want):
+        global wrong
+        src, gen = d / name / "machine", d / name / "gen"
+        shutil.copytree(ROOT / "machine", src)
+        (src / "virt.mach").write_text(virt_text)
+        gen.mkdir()
+        (gen / "virt_manifest.c").write_text("stale\n")
+        p = subprocess.run([d / "machc", src, gen], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        problems = []
+        if want is None:
+            if p.returncode != 0: problems.append(f"rc={p.returncode}, wanted 0")
+            if not (gen / "virt_manifest.c").exists() or (gen / "virt_manifest.c").read_text() == "stale\n":
+                problems.append("virt_manifest.c was not written")
+        else:
+            if p.returncode != 1: problems.append(f"rc={p.returncode}, wanted 1")
+            if want not in p.stdout: problems.append(f"no {want!r}")
+            if (gen / "virt_manifest.c").exists(): problems.append("virt_manifest.c was left behind")
+        if not (gen / "virt_rv64_manifest.c").exists(): problems.append("virt_rv64_manifest.c is missing")
+        if problems:
+            wrong += 1
+            print(f"{name}: {'; '.join(problems)} / {p.stdout[:160]!r}")
+    generate("gen-ok", virt, None)
+    generate("gen-bad-isa", bad_isa, "virt: isa 'riscv64' does not match chips.h ('aarch64')")
+    generate("gen-bad-name", bad_name, "virt: machine 'virt2' does not match chips.h ('virt')")
     print(f"{len(malformed)} malformed and {len(sound)} sound descriptions checked")
 sys.exit(wrong)

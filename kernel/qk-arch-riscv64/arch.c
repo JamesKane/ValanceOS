@@ -36,12 +36,14 @@ uint64_t KERNEL_SP;
 uint64_t rv_user_trap(void);
 [[noreturn]] void rv_kernel_trap(void);
 
-static void sbi_call(uint64_t eid, uint64_t fid, uint64_t a0_val, uint64_t a1_val) {
+// Returns the SBI error code (a0); 0 is success.
+static int64_t sbi_call(uint64_t eid, uint64_t fid, uint64_t a0_val, uint64_t a1_val) {
     register uint64_t a0 __asm__("a0") = a0_val;
     register uint64_t a1 __asm__("a1") = a1_val;
     register uint64_t a6 __asm__("a6") = fid;
     register uint64_t a7 __asm__("a7") = eid;
     __asm__ volatile("ecall" : "+r"(a0), "+r"(a1) : "r"(a6), "r"(a7) : "memory");
+    return (int64_t)a0;
 }
 
 void qk_arch_putc(uint8_t c) {
@@ -51,10 +53,16 @@ void qk_arch_putc(uint8_t c) {
 
 [[noreturn]] void qk_arch_power_off(uint32_t level, bool panic) {
     (void)level;
-    // SBI SRST: reset_type = 0 (SHUTDOWN). On panic, try SYSTEM_FAILURE (1) first,
-    // and fall back to NO_REASON (0) if firmware rejects the non-zero reason.
-    if (panic) sbi_call(0x5352'5354ULL, 0, 0, 1ULL);
-    sbi_call(0x5352'5354ULL, 0, 0, 0ULL);
+    // SBI SRST: reset_type = 0 (SHUTDOWN). On panic, try SYSTEM_FAILURE (1) first.
+    // A call that returns was refused. The machine still has to stop, so fall back to
+    // NO_REASON (0), but say so first: after that the host sees a clean shutdown, and
+    // the serial log is the only record that this was a panic.
+    if (panic) {
+        int64_t err = sbi_call(0x5352'5354ULL, 0, 0, 1ULL);
+        qk_rt_put(err == -2 || err == -3 ? "QK-PANIC-SHUTDOWN: firmware refused the failure reason, shutting down without it\n"
+                                         : "QK-PANIC-SHUTDOWN: failure shutdown returned, shutting down without a reason\n");
+    }
+    (void)sbi_call(0x5352'5354ULL, 0, 0, 0ULL);
     while (true) __asm__ volatile("wfi");
 }
 

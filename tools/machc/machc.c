@@ -1292,17 +1292,29 @@ static const Class *find_class(const Chip *c, const Class *global_classes, size_
     return nullptr;
 }
 
-static StrVec check_chip(const Chip *c, const Class *classes, size_t nclasses) {
+static const ChipSpec *chip_spec_named(const char *name) {
+    for (size_t i = 0; name && i < VALANCE_CHIPS_LEN; ++i) {
+        if (strcmp(name, VALANCE_CHIPS[i].name) == 0) return &VALANCE_CHIPS[i];
+    }
+    return nullptr;
+}
+
+// `expect` is the runtime/manifest/chips.h entry this description must agree with,
+// in both name and ISA, or nullptr for a description the table doesn't cover.
+static StrVec check_chip(const Chip *c, const ChipSpec *expect, const Class *classes, size_t nclasses) {
     StrVec errs = {};
 
-    // Known chips must match their ISA in runtime/manifest/chips.h.
-    for (size_t i = 0; i < VALANCE_CHIPS_LEN; ++i) {
-        if (c->name && strcmp(c->name, VALANCE_CHIPS[i].name) == 0) {
-            if (!c->isa || strcmp(c->isa, VALANCE_CHIPS[i].isa) != 0) {
-                sv_push(&errs, xasprintf("isa '%s' does not match chips.h ('%s')",
-                                         c->isa ? c->isa : "(none)", VALANCE_CHIPS[i].isa));
-            }
-            break;
+    if (expect) {
+        if (!c->name || strcmp(c->name, expect->name) != 0) {
+            sv_push(&errs, xasprintf("machine '%s' does not match chips.h ('%s')", c->name ? c->name : "(none)",
+                                     expect->name));
+        }
+        const char *isa = chip_isa_name(expect->elf_machine);
+        if (!isa) {
+            sv_push(&errs, xasprintf("chips.h gives '%s' an architecture with no isa name (e_machine %u)",
+                                     expect->name, (unsigned)expect->elf_machine));
+        } else if (!c->isa || strcmp(c->isa, isa) != 0) {
+            sv_push(&errs, xasprintf("isa '%s' does not match chips.h ('%s')", c->isa ? c->isa : "(none)", isa));
         }
     }
 
@@ -2008,7 +2020,7 @@ int main(int argc, char **argv) {
         Chip c = read_chip(&nodes, maps);
         free(maps);
         place(&c);
-        StrVec errs = check_chip(&c, classes, nclasses);
+        StrVec errs = check_chip(&c, chip_spec_named(c.name), classes, nclasses);
         for (size_t i = 0; i < errs.len; ++i) printf("%s\n", errs.items[i]);
         return errs.len == 0 ? 0 : 1;
     }
@@ -2028,7 +2040,7 @@ int main(int argc, char **argv) {
         free(path);
         Chip c = read_chip(&nodes, maps);
         place(&c);
-        StrVec errs = check_chip(&c, classes, nclasses);
+        StrVec errs = check_chip(&c, &VALANCE_CHIPS[i], classes, nclasses);
         for (size_t j = 0; j < errs.len; ++j) fprintf(stderr, "%s: %s\n", name, errs.items[j]);
         bad += errs.len;
 
@@ -2038,13 +2050,16 @@ int main(int argc, char **argv) {
         free(rep);
         free(rep_path);
 
+        // A chip that isn't emitted must not leave an earlier run's manifest behind.
+        char *man_path = xasprintf("%s/%s_manifest.c", out, name);
         if (c.complete && errs.len == 0) {
-            char *man_path = xasprintf("%s/%s_manifest.c", out, name);
             char *man = emit_manifest_c(&c);
             write_file_text(man_path, man);
             free(man);
-            free(man_path);
+        } else {
+            remove(man_path);
         }
+        free(man_path);
     }
     free(maps);
     return bad == 0 ? 0 : 1;

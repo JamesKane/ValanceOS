@@ -109,9 +109,8 @@ static int cmp_load(const void *a, const void *b) {
 }
 
 static const char *machine_name(uint16_t m) {
-    if (m == CHIP_ELF_AARCH64) return "aarch64";
-    if (m == CHIP_ELF_RISCV64) return "riscv64";
-    return "unknown";
+    const char *isa = chip_isa_name(m);
+    return isa ? isa : "unknown";
 }
 
 static uint16_t chip_expected_machine(const char *chip) {
