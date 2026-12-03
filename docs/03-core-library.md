@@ -2,7 +2,7 @@
 
 Status: draft 0, 2026-11-05. Decided here. `vcore::session` and `vcore::wait` are built and run on the fake kernel, and everything else is unbuilt. Names and signatures are sketches.
 
-`vcore` is what `libc` is on Unix: the layer every native program stands on. It is written in Rust, `no_std` with `alloc`, and it rejects C's PDP-11 heritage (O-4).
+`vcore` is what `libc` is on Unix: the layer every native program stands on. It is written in freestanding C23 (`-std=c23`), and it rejects C's PDP-11 heritage (O-4).
 
 "Rejects" has a specific meaning. It doesn't mean avoiding the C language. It means that assumptions C baked in, about a single CPU, a teletype, a seeking disk, a trusted user and a flat address space, appear nowhere in a native interface.
 
@@ -48,8 +48,8 @@ Each row is an assumption that made sense in 1972, what it costs now, and what r
      qos   (qOS's runtime: syscalls, Lease, Reg, Loan, Ring, Wire)
 ```
 
-- **C.1** `vcore` MUST be `no_std`. It MUST NOT depend on `libc`, on POSIX, or on any async runtime (CDS 19.1 generalised).
-- **C.2** `unsafe` in `vcore` MUST be confined to named modules with stated invariants, and audited as qOS's `qos` is. Crates above it MUST be able to `forbid(unsafe_code)`.
+- **C.1** `vcore` MUST be freestanding C23 (`-std=c23`). It MUST NOT depend on `libc`, on POSIX, or on any async runtime (CDS 19.1 generalised).
+- **C.2** Low-level syscall and shared-memory primitives in `vcore` MUST be confined to named modules with stated invariants, and audited as the kernel's arch layer is. Higher layers MUST NOT issue raw syscalls directly.
 
 ## Text and data
 
@@ -68,7 +68,7 @@ Each row is an assumption that made sense in 1972, what it costs now, and what r
 
 ## Handles and sessions
 
-- **C.9** A capability MUST be a typed, move-only Rust value. Types don't cross a domain: a received capability is claimed, and a mismatch hands it back (qOS 04). Integer handle numbers MUST NOT be visible above `vcore`.
+- **C.9** A capability MUST be an opaque, typed handle struct. Types don't cross a domain: a received capability is claimed, and a mismatch hands it back (qOS 04). Raw integer handle numbers MUST NOT be exposed above `vcore`.
 - **C.10** `vcore::session` implements CDS §6 once, for every service. Byte streams are one session type (`Stream`), used for pipes, text windows and network connections. A service with a stable interface defines it with `#[interface]` (CDS 6.21).
 
 ## The one wait
@@ -118,23 +118,23 @@ A new domain receives one bootstrap Endpoint, which is what qOS's `spawn` gives,
 
 ## Linking
 
-- **C.21** Native programs link `vcore` statically (V-17). The stable interfaces are the kernel ABI and session wire formats, not library symbols. The SDK's C ABI (U.17) is the only dynamic library interface a native program sees. The guest personality has a dynamic loader, because rustc needs one ([04](04-posix-shim.md), P.14). This keeps symbol interposition out of native programs.
+- **C.21** Native programs link `vcore` statically (V-17). The stable interfaces are the kernel ABI and session wire formats, not library symbols. The SDK's C ABI (U.17) is the only dynamic library interface a native program sees. The guest personality has a dynamic loader where needed for guest toolchains ([04](04-posix-shim.md), P.14). This keeps symbol interposition out of native programs.
 
 ## Durability
 
 - **C.22** `vcore::store` exposes transactions with a stated durability (S.15), never a bare "flush".
 
-## Relationship to Rust's `std`
+## Relationship to POSIX `libc` (`vlibc`)
 
-Rust's `std` is a Unix-flavoured library: `File`, `TcpStream`, `Command`, process-wide `env` and a current directory. Third-party crates and rustc itself need it, so Valance provides it, as a native port layered on `vcore` ([12](12-toolchain.md)).
+Standard C/POSIX libraries (`libc`) carry Unix-flavoured global state: `errno`, `FILE*`, `environ`, and a current directory. Guest toolchains (clang, LLVM, LLDB, GCC) need them, so Valance provides `vlibc` as a confined guest shim layered on `vcore` ([04](04-posix-shim.md), [12](12-toolchain.md)).
 
-| | `vcore` | `std` on Valance |
+| | `vcore` | `vlibc` on Valance |
 |---|---|---|
-| Used by | Kernel-adjacent code, services, first-party everything | Third-party crates, rustc, cargo, developers' convenience |
+| Used by | Kernel-adjacent code, services, first-party everything | Guest compilers and debuggers (`clang`, `lld`, `lldb`, `gcc`) |
 | Global state | None | Emulated in the port, for that program only |
 | Failure | Typed | `io::Error` |
 
-- **C.23** First-party services and drivers MUST use `vcore`, and MUST NOT link `std`. Applications MAY use either. `std`'s global state exists only inside the `std` port.
+- **C.23** First-party services and drivers MUST use `vcore`, and MUST NOT link `vlibc`. Applications MAY use `vcore` or `vl::*`. POSIX global state exists only inside `vlibc`.
 
 ## Prior art
 

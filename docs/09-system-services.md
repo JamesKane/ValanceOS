@@ -2,7 +2,7 @@
 
 Status: draft 0, 2026-11-05. This is the glue that the owner's list said would fall out of the other pieces. Each section is a first position, deep enough to find conflicts, and most will grow into a document of its own.
 
-Everything here is a domain speaking sessions (A.9), `forbid(unsafe_code)` unless stated, and declaring its failure behaviour (CDS 16.13).
+Everything here is a domain speaking sessions (A.9), written in audited C23 with no direct hardware access unless stated, and declaring its failure behaviour (CDS 16.13).
 
 ## Who answers for what
 

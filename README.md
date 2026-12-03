@@ -1,8 +1,8 @@
 # Valance
 
-An operating system written in Rust, built around capabilities from the silicon to the desktop. It merges qOS's kernel and driver model with the Capability Display System, and adds what lies between them.
+An operating system written in modern C23, built around capabilities from the silicon to the desktop. It merges qOS's kernel and driver model with the Capability Display System, and adds what lies between them.
 
-**Status:** specification. Nothing here runs on hardware, and no kernel exists. There are draft architecture documents, the merged qOS design with its experiments and `machc`, and measurements behind many of the claims.
+**Status:** early C23 implementation. The UEFI bootloader, boot image tools, `machc`, `lib/vcore` state machines, and the first AArch64 kernel (`qk-core` + `qk-arch-aarch64`) build with a plain `Makefile` and pass their host and QEMU tests (`make test`, `make test-boot`, `make test-kernel`). Nothing has run on bare-metal hardware yet.
 
 ## Read in this order
 
@@ -18,9 +18,9 @@ An operating system written in Rust, built around capabilities from the silicon 
 | 07 | [SDK](docs/07-sdk.md) | One API set, with line-count budgets | Draft 0 |
 | 08 | [Command environment](docs/08-command-environment.md) | rc, text windows, no terminals | Draft 0 |
 | 09 | [System services](docs/09-system-services.md) | The glue: boot, devices, packages, keys, time, logs, audio | Draft 0 |
-| 10 | [Dependency policy](docs/10-dependency-policy.md) | The crate and C rules, made checkable, with 89 crates measured | Draft 0 |
-| 11 | [Display system](docs/11-display-system.md) | CDS: the desktop shell | Ported from `../desktop`, Draft 0.4 |
-| 12 | [Toolchain](docs/12-toolchain.md) | Building Valance, and porting Rust, clang and LLDB | Draft 0 |
+| 10 | [Dependency policy](docs/10-dependency-policy.md) | Third-party C/guest dependency rules, made checkable | Draft 1 |
+| 11 | [Display system](docs/11-display-system.md) | CDS: the desktop shell | Draft 0.4 |
+| 12 | [Toolchain](docs/12-toolchain.md) | Building Valance in C23, and porting clang, LLVM, and LLDB | Draft 1 |
 | 13 | [Roadmap](docs/13-roadmap.md) | Order of work, and acceptance criteria | Draft 0 |
 | 14 | [Open decisions](docs/14-decisions.md) | What's undecided, each with a recommendation | Live |
 
@@ -32,7 +32,7 @@ Supporting material: [`docs/evidence/`](docs/evidence/) has measurements and the
 
 | Source | State here |
 |---|---|
-| `../qOS` | **Merged 2026-11-05,** and frozen. Valance owns the kernel design now. See [02](docs/02-kernel-contract.md) |
-| `../desktop` | Ported, with every change listed in [11](docs/11-display-system.md), "Port notes" |
+| qOS design | Merged 2026-11-05 into `docs/kernel/`, `experiments/`, `machine/`, and `tools/`. Valance owns the kernel design now. See [02](docs/02-kernel-contract.md) |
+| CDS design | Ported into [11](docs/11-display-system.md), with changes listed in its "Port notes" |
 | Sibling projects (NeoVectra, VectraOS-swift, todhchai, AbyssBSD-Rust, AbyssBSD-api-learnings) | Read as prior art, and credited where used. No code taken yet |
 | `../chinese-wall` | Clean-room hardware specs, for what's only known from GPL drivers. GPL sources aren't consulted, and BSD and MIT sources are used directly ([10](docs/10-dependency-policy.md), X.13) |

@@ -24,7 +24,7 @@ Plan 9 dropped all of it in the 1990s, and kept a better text environment. A win
  ┌ text window (a CDS client) ────────────────────────┐
  │ % ls /net                                          │  an editable text buffer.
  │ tcp  udp  dns                                      │  output is text you can select,
- │ % cargo build                                      │  search, edit, and run again.
+ │ % make test                                        │  search, edit, and run again.
  │    Compiling vcore v0.0.0                          │
  └──────┬──────────────────────────────────────┬──────┘
    cons │  Stream, plain UTF-8, line-at-a-time │ a11y tree, IME: as any CDS client
@@ -42,11 +42,11 @@ Plan 9 dropped all of it in the 1990s, and kept a better text environment. A win
 - **R.6** Full-screen text programs aren't a category. A program that wants to place things on the screen is a window, drawn with the SDK. The SDK provides a monospaced text grid for those who want one ([07](07-sdk.md), U.13), and it is drawn by API calls, not by escape codes.
 - **R.7** Text windows MUST publish their text to the accessibility tree and take IME input like any CDS client (CDS 12, 13). Unix terminals are a poor citizen of both. Here they come for free, because this is a document and not a character grid.
 
-**Colour.** Output is plain text. Tools that want structure emit it as data, and something else renders it. rustc's `--error-format=json` and cargo's `--message-format=json` already exist, so a build window can render diagnostics richly with no in-band control. Decided for now: no styled-text side channel on `cons`. If one proves necessary, it is a separate typed session, and in-band styling remains forbidden.
+**Colour.** Output is plain text. Tools that want structure emit it as data, and something else renders it. `gcc -fdiagnostics-format=json` and `clang` diagnostic output can be rendered richly by a build window with no in-band control. Decided for now: no styled-text side channel on `cons`. If one proves necessary, it is a separate typed session, and in-band styling remains forbidden.
 
 ### rc
 
-- **R.8** The command shell is **rc**: the language of Tom Duff's rc, compatible with 9front's where practical. It's written first-party in Rust, from the published paper and manual. NeoVectra's `lib/vx-rc` shows the approach.
+- **R.8** The command shell is **rc**: the language of Tom Duff's rc, compatible with 9front's where practical. It's written first-party in C23, from the published paper and manual. NeoVectra's `lib/vx-rc` shows the approach.
 - **R.9** Programs are joined by Streams. Pipelines, `$status`, here documents, and lists as the one data type all work as in rc. Commands running concurrently are ordinary, and there is no job control, because a new window is cheaper and clearer than `^Z`.
 - **R.10** rc is the only scripting language the base system requires. It MUST run without `vlibc`.
 
@@ -70,10 +70,10 @@ Plan 9's deepest idea fits capabilities remarkably well. A namespace is a privat
 # Run a build that can see only this project and the toolchain.
 rfork n
 bind -c $home/src/app /work
-bind /pkg/rust/bin /bin
+bind /pkg/clang/bin /bin
 unmount /net            # and no network at all
 cd /work
-cargo build --offline
+make test
 ```
 
 ### The tree projection
@@ -86,7 +86,7 @@ Plan 9's shell is powerful because everything has a file interface: `cat /net/tc
 |---|---|---|
 | **a. Shell only** | rc and text windows, with commands for each service (`netctl`, `procctl`) | Smallest. Loses the point of Plan 9's shell: every service needs a command |
 | **b. Typed sessions, plus a tree projection** | Services speak typed sessions. Any service MAY also serve a small `Tree` session of walkable, readable and writable names. The same authority rules apply to both | **Chosen.** Keeps CDS's typing on hot paths, and scripts can reach everything |
-| **c. Everything is a file** | 9P is the system's protocol, as in NeoVectra | Coherent, proven in-house, and contradicts CDS's decisions on typed sessions, flow-control classes and Rust-defined interfaces (CDS 1.3, §6) |
+| **c. Everything is a file** | 9P is the system's protocol, as in NeoVectra | Coherent, proven in-house, and contradicts CDS's decisions on typed sessions, flow-control classes and typed interfaces (CDS 1.3, §6) |
 
 - **R.17** `Tree` is one interface, in `vcore::session`: walk, open, read, write, stat, list, on names within one capability. A text-window-friendly projection is how a service exposes itself to scripts. It MUST NOT grant anything its typed interface wouldn't. Text formats are one record per line, as rc's tools expect.
 - **R.18** Trees in the base system: `/proc` (domains the holder has rights over), `/net` ([06](06-network.md), N.14), `/dev/cons`, and the settings tree (G.15). `/env` is a per-namespace tree of plain data.
@@ -94,7 +94,7 @@ Plan 9's shell is powerful because everything has a file interface: `cat /net/tc
 
 ### Plumbing
 
-- **R.20** A **plumber** routes text that looks like a reference, such as `src/main.rs:42:7` or a URL, to the program that handles it, by rules the user controls. Right-clicking a compiler error in a text window opens that line in the editor. It is a session service, and a message carries an activation token (CDS 10.14), so a plumbed application may raise a window. A plumb message conveys data, never authority.
+- **R.20** A **plumber** routes text that looks like a reference, such as `kernel/qk-arch-aarch64/main.c:42:7` or a URL, to the program that handles it, by rules the user controls. Right-clicking a compiler error in a text window opens that line in the editor. It is a session service, and a message carries an activation token (CDS 10.14), so a plumbed application may raise a window. A plumb message conveys data, never authority.
 
 ### Remote use
 
@@ -118,7 +118,7 @@ SSH assumes a pty, and brings in a lot of protocol. The Plan 9 equivalent is sma
 | `top`, `htop` | A window, or `/proc` from rc |
 | `^Z`, `fg`, `bg` | A new window, or `&` |
 | `readline`, history | The window edits. Earlier commands are text, and can be edited and re-sent |
-| Coloured `ls`, `grep`, `rustc` | Plain text, or JSON rendered by a tool |
+| Coloured `ls`, `grep`, `clang` | Plain text, or JSON rendered by a tool |
 | Progress bars | None in a text window. A tool can offer a window, or a progress object on a session |
 | `ssh host` | `cpu host` |
 | `sudo` | No such thing. A grant, through the powerbox (CDS 5.4) |

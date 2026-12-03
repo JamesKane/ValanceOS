@@ -28,7 +28,7 @@ kernel's first code has to be built for strict alignment. `aarch64-unknown-none`
 
 A seed, what it came from, the level, the RSDP and devicetree addresses, the bundle,
 the stack and a memory map. The field layout is at the top of
-`runtime/handoff/src/lib.rs`.
+`runtime/handoff/handoff.h` and `runtime/handoff/handoff.c`.
 
 The map says what every page is, in one sorted list with neighbours merged. The
 loader lays the firmware's map down first and then claims what it made, and the

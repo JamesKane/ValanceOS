@@ -1,5 +1,7 @@
 # 04. The design in Rust
 
+> **Historical record (superseded by V-27, 2026-12-03):** The active kernel and runtime are now implemented in modern C23 (see [03](03-language.md) and [14](../14-decisions.md)). The object model, Lease/Window revocation protocol, budgets, WaitSet, and Link rules designed and checked here still govern the C23 implementation.
+
 Status: draft 2. This turns the model (02) into a Rust design and attacks
 the parts that could be attacked without hardware. Nothing here has run on a
 Sky1 or in a real kernel. Draft 0 was written for Sky1 alone, and 05 tested it

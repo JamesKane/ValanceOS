@@ -2,7 +2,7 @@
 
 Status: draft 0, 2026-11-05. The measurements are real. The design is decided here and unbuilt.
 
-The shim exists for one purpose: to run the Rust, clang, LLVM and debugging stacks (O-5). It isn't a Unix personality and it never becomes one. Plan 9 called this APE. VectraOS's D80 states the rule, which Valance adopts:
+The shim exists for one purpose: to run the clang, LLVM, GCC, and debugging stacks (O-5; the original measurement also included rustc/cargo before the C23 switch). It isn't a Unix personality and it never becomes one. Plan 9 called this APE. VectraOS's D80 states the rule, which Valance adopts:
 
 > POSIX lives only in the guest libc, emulated over native interfaces. Services and their protocols never take or expose a POSIX shape.
 

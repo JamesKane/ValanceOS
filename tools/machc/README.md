@@ -1,13 +1,11 @@
 # machc
 
-Machine descriptions in, checked Rust and reports out. No dependencies.
+Machine descriptions in, checked C23 manifests and reports out. No dependencies.
 
     python3 tools/import_maps.py     # block maps, from each chip's source
     python3 tools/machc/test.py      # machc's own controls
 
-`experiments/shape/build.sh` builds and runs it, and a failed check fails the
-build. It writes `classes.rs`, one crate per chip, one report per chip, and a
-kernel manifest for each chip that's `coverage complete`.
+`make machc` builds `build/machc`, and a failed check fails the build. It writes one report per chip (`<chip>-report.md`) and a C23 kernel manifest (`<chip>_manifest.c`) for each chip that's `coverage complete`.
 
 | Path | Is |
 |---|---|

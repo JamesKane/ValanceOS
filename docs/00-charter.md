@@ -1,8 +1,8 @@
 # 00. Charter
 
-Status: draft 0, 2026-11-05. Nothing here has been built.
+Status: draft 1, 2026-12-03. Updated for the move from Rust to modern C23.
 
-Valance is an operating system written in Rust. It merges two bodies of design work:
+Valance is an operating system written in modern C23. It merges two bodies of design work:
 
 - **qOS** sets the direction of the kernel and drivers: a capability microkernel whose object model represents what a system on chip actually is.
 - **The desktop work** sets the direction of the desktop shell: the Capability Display System (CDS), which keeps Wayland's transaction model and replaces its authority model.
@@ -19,11 +19,11 @@ These are inputs. They are not reopened in these documents, though a document ma
 | O-2 | The desktop work forms the direction of the desktop shell | [11](11-display-system.md) |
 | O-3 | qOS documents are taken only when the agent iterating on them has finished. Done 2026-11-05: Valance now owns qOS's state and next steps | [02](02-kernel-contract.md) |
 | O-4 | The core library rejects C's PDP-11 heritage | [03](03-core-library.md) |
-| O-5 | The POSIX shim does only enough to run the Rust, clang, LLVM and debugging stacks | [04](04-posix-shim.md) |
+| O-5 | The POSIX shim does only enough to run the clang, LLVM, GCC, and debugging stacks | [04](04-posix-shim.md) |
 | O-6 | The file system assumes SD, NVMe and similar flash, not spinning disks | [05](05-storage.md) |
 | O-7 | A modern networking stack | [06](06-network.md) |
 | O-8 | A cohesive SDK that rejects things like Vulkan's 1000 lines for a triangle | [07](07-sdk.md) |
-| O-9 | Crates must have shallow, auditable dependency trees. Otherwise wrap a high-quality C library with unused paths removed, where a Rust rewrite isn't practical | [10](10-dependency-policy.md) |
+| O-9 | Third-party dependencies must be shallow, auditable C libraries with unused paths removed, or written in-tree | [10](10-dependency-policy.md) |
 | O-10 | No reimplementing the 1970s terminal protocols. The shell follows Plan 9 | [08](08-command-environment.md) |
 
 The "glue" the owner asked to have filled in is [09](09-system-services.md) and [12](12-toolchain.md).
@@ -50,9 +50,9 @@ Numbered so that other documents can cite them.
 4. **Everything is bounded.** Rings have capacities, sessions have quotas, waits have deadlines. Unbounded buffering is a defect.
 5. **No hidden threads, no main thread, no modal calls.** A library doesn't take control of the program.
 6. **One wait.** A program blocks in one place, covering everything it is waiting for.
-7. **No safety property rests on `Drop`.** A skipped destructor costs its domain resources and costs nobody else anything (qOS).
-8. **No `&T` into memory another agent can write.** Shared data is copied out, then validated once (qOS).
-9. **`forbid(unsafe_code)` is the default.** `unsafe` lives in named, audited crates.
+7. **No safety property rests on destructors or cleanup hooks.** A skipped teardown costs its domain resources and costs nobody else anything (qOS).
+8. **No direct pointer dereference into memory another agent can write.** Shared data is copied out, then validated once (qOS).
+9. **Hardware and assembly boundaries are isolated.** Low-level register/MMIO/trap code lives in named, audited modules (`qk-arch-*`, `boot/loader`); core logic compiles cleanly on host with `-std=c23 -Wall -Wextra -Werror -Wswitch-enum`.
 10. **Dependencies are a cost we can count.** Every line that runs on the system is one someone could read ([10](10-dependency-policy.md)).
 11. **Guests get nothing natives lack.** Every capability appears in a native interface first.
 12. **Text is UTF-8, time is nanoseconds, sizes are explicit.** There are no alternatives to negotiate.
@@ -83,7 +83,7 @@ Citations such as "qOS 04" mean [`kernel/04-rust-design.md`](kernel/README.md).
 
 **Claim kinds**, from qOS:
 
-- **Measured:** something in [`evidence/`](evidence/) or `../qOS/experiments` reproduces it.
+- **Measured:** something in [`evidence/`](evidence/) or `experiments/` reproduces it.
 - **Decided:** a choice, argued here, not tested.
 - **Open:** listed in [14](14-decisions.md).
 - **From memory:** recalled and not checked. Confirm it before depending on it.
@@ -111,4 +111,4 @@ Citations such as "qOS 04" mean [`kernel/04-rust-design.md`](kernel/README.md).
 
 Other registers: **O-n** owner decisions (above), **V-n** open project decisions ([14](14-decisions.md)), **Q-n** requests to the kernel ([02](02-kernel-contract.md), and CDS §3 for Q-1 to Q-11), **AC-n** acceptance criteria (CDS §20 for AC-1 to AC-16, [13](13-roadmap.md) from AC-17).
 
-All names are placeholders, including Valance's own crate names, `vcore`, the Store and CDS (V-16).
+All names are placeholders, including Valance's own library names, `vcore`, the Store and CDS (V-16).

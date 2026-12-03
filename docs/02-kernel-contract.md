@@ -1,8 +1,8 @@
 # 02. Kernel contract
 
-Status: draft 1, 2026-11-05. qOS is merged, and Valance owns it. The kernel's design record is [`kernel/`](kernel/README.md). This document says what the rest of Valance needs from the kernel, what was audited at the merge, and what's still open. "qOS 04" means `kernel/04-rust-design.md`.
+Status: draft 2, 2026-12-03. qOS is merged, and Valance owns it. The active kernel and runtime are implemented in modern C23. The kernel's design record is [`kernel/`](kernel/README.md). This document says what the rest of Valance needs from the kernel, what was audited at the merge, and what's still open. "qOS 04" means `kernel/04-rust-design.md` (the historical Rust design; the C23 shift is recorded in `kernel/03-language.md`).
 
-A first kernel exists (`kernel/09`): it runs programs in isolation under QEMU, and has no object graph. The rest of `qk-core` is the code in `experiments/lease`, and `qos` is a sketch in `experiments/shape/qos.rs`.
+A first C23 kernel exists (`kernel/09`): it runs 29 hostile EL0 programs in isolation under QEMU with timer preemption, and has no object graph yet. The historical prototype of the object graph is in `experiments/lease`.
 
 ## The boundary
 
@@ -10,21 +10,21 @@ A first kernel exists (`kernel/09`): it runs programs in isolation under QEMU, a
 |---|---|---|
 | A capability microkernel with typed, move-only handles | qOS 02, 04 | Compile-fail cases and attacks |
 | Four behaviours: Call, Signal, Flow, Supply | qOS 01, 02 | Held on three chips (qOS 05) |
-| Drivers and servers in user space, `forbid(unsafe_code)`, on a `qos` runtime | qOS 03, 04 | Small cases only |
+| Drivers and servers in user space, audited C23 on `vcore` | qOS 03, 04 | `../klinux/spike-c` and `kernel/09` |
 | Drivers see only leases, and a supply server owns bring-up order | qOS 04 | Decided, from three unrelated supply chains |
 | Domains made at run time, paying from budgets, killed only by their parent | qOS 04 | `check-domains` |
 
-- **K.1** Only `vcore` and generated chip crates MAY call `qos` system calls directly. Drivers MAY use `qos`'s `Lease`, `Reg`, `Stream`, `Loan` and related types, as qOS's rules intend.
+- **K.1** Only `vcore` and generated manifests/headers MAY call kernel system calls directly. Drivers use the typed handle wrappers and MMIO helpers, as qOS's rules intend.
 - **K.2** Valance documents MUST cite `kernel/` for qOS's rules, and MUST NOT restate them, so there is one source of truth.
 - **K.3** A requirement on the kernel MUST appear as a Q-number below. It MUST NOT be met by quietly assuming a mechanism the kernel doesn't have.
 - **K.4** *Retired at the merge:* its condition, that results reproduce here before a kernel property is marked *Measured*, is met. See below.
-- **K.5** `../qOS` is a frozen record. New kernel work happens in this repository.
+- **K.5** All kernel design and implementation work lives in this repository.
 
 ## The merge
 
 Done 2026-11-05, on the owner's word.
 
-**What was taken:** all 234 files, hashed in [`provenance/qos-snapshot.sha256`](provenance/qos-snapshot.sha256) (hash of that manifest: `f4c5f175…c48d2`). A second hash of `../qOS` at 10:05, after all the reruns, matched it exactly. Documents 01 to 06 and the README went to `docs/kernel/`. `experiments/`, `machine/` and `tools/` went to the top level, unchanged. `docs/06` and `machine/` and `tools/machc` weren't in the merge plan, because they appeared after it was written.
+**What was taken:** all 234 files from the qOS snapshot, hashed in [`provenance/qos-snapshot.sha256`](provenance/qos-snapshot.sha256) (hash of that manifest: `f4c5f175…c48d2`). Documents 01 to 06 and the README went to `docs/kernel/`. `experiments/`, `machine/` and `tools/` went to the top level, unchanged. `docs/06` and `machine/` and `tools/machc` weren't in the merge plan, because they appeared after it was written.
 
 **Was qOS really finished?** Yes. Its last edit was 09:51. A shell belonging to its session was still alive, but that was stale, dating from 06:19. The merge took a snapshot anyway, and rechecked it afterwards.
 
@@ -74,7 +74,7 @@ Each entry says how it fits the existing object model. None adds a thirteenth ob
 | ID | Request | Needed by | Priority | How it fits |
 |---|---|---|---|---|
 | Q-12 | **Debug capability.** Stop and resume threads, read and write registers including FP and SIMD, read and write memory, single-step, hardware breakpoints, and events to an Endpoint | `debugd` (T.10), crash capture | **Blocking** for debugging | `Child` can't be sent, so a parent mints a separate sendable capability. A debugger holding a stopped driver past its deadline is safe: holders are already non-cooperative in the checker, and the driver takes a fault on resume |
-| Q-13 | **User-mode pager.** A Memory whose missing pages come from a server | File mapping (S.22), lazy loading, rustc | **Blocking** for the toolchain | The largest request. Pager-backed pages MUST NOT reach a Master unless pinned, and a dead or stalled pager needs a defined outcome for the faulting thread. Needs its own checker module |
+| Q-13 | **User-mode pager.** A Memory whose missing pages come from a server | File mapping (S.22), lazy loading, compilers | **Blocking** for the toolchain | The largest request. Pager-backed pages MUST NOT reach a Master unless pinned, and a dead or stalled pager needs a defined outcome for the faulting thread. Needs its own checker module |
 | Q-14 | **Fault delivery.** To a handler in the domain, or a supervisor Endpoint | Crash capture (G.19), stack guards. Also defines what rule 5's "a page fault in one process" actually does | High | Message on an Endpoint |
 | Q-15 | **Execute mappings** under a right, W^X | Any program loader, proc macros (P.14) | **Blocking** | A right on Memory, in the `R` parameter's style |
 | Q-16 | **Address-space control.** Reserve, fixed address, partial protect and unmap, guard pages | Stacks, allocators, ELF loading, `mmap` | **Blocking** | `map` and `unmap` exist in the table. `qos` has only whole-object maps |

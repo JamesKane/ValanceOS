@@ -1,6 +1,8 @@
 # qOS
 
 > Merged into Valance on 2026-11-05. This is the kernel's design record. Numbers in these documents, such as "04", mean the documents in this directory. [The kernel contract](../02-kernel-contract.md) says what was changed in the merge and what remains open.
+>
+> **Language update (2026-12-03, V-27):** Based on the `../klinux` spikes (`../klinux/spike-summary.md`), the active kernel, bootloader, runtime, and tools were rewritten in modern C23 (`-std=c23`, `-fno-jump-tables`, `-Wswitch-enum -Werror`). Documents 03 and 04 remain as the historical qOS Rust design record; `experiments/` is preserved untouched.
 
 A specification experiment: a microkernel whose object model represents
 what a system on chip actually is. The CIX Sky1 is the main test case, with
@@ -8,11 +10,7 @@ a Qualcomm SC8280XP (Radxa Dragon Q8B) and a RISC-V SpacemiT K3 (Banana Pi
 BPI-SM10) as the check on it. The goal is to find the right object model, and a systems language that
 can express and enforce it.
 
-**Status:** nothing runs on hardware. There is a draft model, a measured
-language comparison with a provisional answer (Rust), a first design pass in
-Rust, with its Lease protocol checked exhaustively on a small machine, a paper
-test against two other boards, and a generator that builds the machine crates
-from checked descriptions of all three chips.
+**Status:** the first C23 kernel (`kernel/qk-core` + `kernel/qk-arch-aarch64`) boots on real UEFI firmware under QEMU and shares one CPU between 29 hostile EL0 programs (`make test-kernel`), with `machc` emitting checked C23 manifests. Nothing has run on bare-metal hardware yet. Documents 01–06 preserve the original qOS model, language probe, and Rust design pass.
 
 ## The argument so far
 

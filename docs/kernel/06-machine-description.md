@@ -1,8 +1,6 @@
 # 06. The machine description
 
-Status: draft 0. `machc` turns a description of a chip into the Rust a driver
-links against, and refuses a chip that doesn't check out. Nothing it produces
-has run on hardware.
+Status: draft 1 (2026-12-03). `machc` (`tools/machc/machc.c`) turns a description of a chip into a checked C23 kernel manifest (`<chip>_manifest.c`) and a markdown report (`<chip>-report.md`), and refuses a chip that doesn't check out. Nothing it produces has run on bare-metal hardware yet; the `virt` manifest boots under QEMU (`make test-kernel`). The Rust crate generation results below are from the original qOS pass.
 
 **Result: the hand-written chip crates are gone.** `experiments/shape` now
 builds from generated `classes`, `sky1`, `q8b` and `k3` crates, for aarch64 and

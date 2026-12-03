@@ -1,13 +1,13 @@
 # 01. Architecture
 
-Status: draft 0, 2026-11-05. Nothing here is built. qOS is merged ([02](02-kernel-contract.md)).
+Status: draft 1, 2026-12-03. Updated for the C23 implementation. qOS is merged ([02](02-kernel-contract.md)).
 
 ## The system on one page
 
 ```text
  ┌───────────────────────────────────────────────────────────────────────────┐
  │ Applications                     Guests                                   │
- │ native, on vl::* and vcore       rustc, cargo, clang, lld, LLDB           │
+ │ native, on vl::* and vcore       clang, lld, LLDB, GCC                    │
  │                                  on vlibc, confined                 (04)  │
  ├───────────────────────────────────────────────────────────────────────────┤
  │ SDK  vl::ui draw gpu text window audio media                        (07)  │
@@ -22,10 +22,10 @@ Status: draft 0, 2026-11-05. Nothing here is built. qOS is merged ([02](02-kerne
  ├──────────────────────────────┴───────────────┬────────────────────────────┤
  │ Storage: the Store                     (05)  │ Network: netd, resolved(06)│
  ├──────────────────────────────────────────────┴────────────────────────────┤
- │ Drivers: block, net, USB, GPU, display, audio     (qOS shape, forbid)     │
+ │ Drivers: block, net, USB, GPU, display, audio     (qOS shape, C23)        │
  │ Supply server · AML interpreter                                           │
  ├───────────────────────────────────────────────────────────────────────────┤
- │ qos runtime · generated chip crates (machc)                               │
+ │ runtime (bootimage, handoff, manifest) · generated manifests (machc)      │
  ├───────────────────────────────────────────────────────────────────────────┤
  │ Kernel: qk-core, qk-arch   twelve objects, about twenty-five calls   (02) │
  ├───────────────────────────────────────────────────────────────────────────┤
@@ -55,7 +55,7 @@ The merge isn't only stacking. These are the conflicts found, and how each is re
 | CDS 1.3 rejects file descriptors and Unix sockets, while O-5 needs them | They exist only inside `vlibc`, in guests (P.1, P.3) |
 | CDS 1.3 rejects well-known paths as authority, while Plan 9's `/net` and `/bin` are well-known paths | Names are per-domain and confer nothing. A shared spelling is a convention in each domain's table (R.15) |
 | CDS §6 typed sessions against Plan 9's "everything is a file" | Typed sessions are the mechanism, with an optional tree projection (V-2, closed) |
-| qOS 03: no third-party crates, while O-9 permits shallow crates | Both hold, in different tiers: none in the kernel, audited ones above ([10](10-dependency-policy.md)) |
+| qOS 03: no third-party code in kernel, while O-9 permits shallow libraries | Both hold, in different tiers: none in the kernel, audited ones above ([10](10-dependency-policy.md)) |
 | O-9 against O-5: compilers can't pass any dependency budget | Treated as guests, outside the budget (V-1, closed) |
 | CDS 8.28: "the one large C dependency" | Now the largest of several named exceptions (X.8) |
 | P.2 (no native program links the shim) against Mesa in each GPU application's domain | A named exception with its own symbol list (P.2a, V-20, closed) |
@@ -68,22 +68,22 @@ The merge isn't only stacking. These are the conflicts found, and how each is re
 ## Domains
 
 - **A.1** Every component above the kernel MUST be a Domain with a declared set of capabilities. A component's reach is what its manifest grants, and nothing else.
-- **A.2** A component MUST state: what it trusts, its failure behaviour (CDS 16.13), what's charged to whom (CDS 5.11), and its `unsafe` status.
+- **A.2** A component MUST state: what it trusts, its failure behaviour (CDS 16.13), what's charged to whom (CDS 5.11), and its hardware/assembly boundary.
 
 ### Trust map
 
-| Component | `unsafe` | Third-party | Trusted for | If it dies |
+| Component | Low-level / asm | Third-party | Trusted for | If it dies |
 |---|---|---|---|---|
 | Kernel | `qk-arch` only | None | Everything | Machine stops |
-| Supply server, AML | `forbid` | None to tier 1 | Availability, no-SError | Machine stops, or supplies stay as they are |
-| Root supervisor | `forbid` | None | Availability | Machine stops |
-| Key service | `forbid` | Crypto | Secrets | Session locks |
-| Session Authority | `forbid` | Tier 1 | Identity, grants | Session ends (CDS level 5) |
-| Store | `forbid` | Tier 1 | Client data | Clients reconnect ([05](05-storage.md)) |
-| `netd` | `forbid` | Tier 1 | Availability; sees only ciphertext | Connections fail |
-| Scene Core | `forbid` | Tier 1 | Input routing, focus | Clients reconnect (CDS level 3) |
+| Supply server, AML | None | None to tier 1 | Availability, no-SError | Machine stops, or supplies stay as they are |
+| Root supervisor | None | None | Availability | Machine stops |
+| Key service | None | Crypto | Secrets | Session locks |
+| Session Authority | None | Tier 1 | Identity, grants | Session ends (CDS level 5) |
+| Store | None | Tier 1 | Client data | Clients reconnect ([05](05-storage.md)) |
+| `netd` | None | Tier 1 | Availability; sees only ciphertext | Connections fail |
+| Scene Core | None | Tier 1 | Input routing, focus | Clients reconnect (CDS level 3) |
 | Renderer | Named modules | Mesa | Pixels only | Short glitch (CDS level 1) |
-| Device drivers | `forbid` | Tier 1 | Rule 9: authority over their Master | Restart. Trusted base where unconfined |
+| Device drivers | MMIO helpers | Tier 1 | Rule 9: authority over their Master | Restart. Trusted base where unconfined |
 | GPU service | Mesa boundary | Mesa | Rule 9 | All contexts lost (CDS level 4b) |
 | Applications | Their choice | Their choice | Nothing | Nothing else notices |
 | Guests | N/A | Anything | Nothing | Nothing else notices |
@@ -103,7 +103,7 @@ CDS §6 was written for display, but nothing in it is about pixels. It solves fl
 
 - **A.7** Every service interface MUST be a session as defined in CDS §6: a pair of bounded Rings, a Signal each way, and a badged Endpoint for capability deposit and death notice.
 - **A.8** Hot paths MUST NOT use `call` (CDS 3.1). `call` is for capability deposit and rare control.
-- **A.9** CDS 6.1 to 6.28 apply to all services, implemented once in `vcore::session`. Interfaces are defined in Rust with `#[interface]` (CDS 6.21). There's no IDL, no XML, no D-Bus and no message broker. Event classes (Reliable, State, Accumulate), the two error tiers, 64-bit IDs and present-credit-style flow control are all general.
+- **A.9** CDS 6.1 to 6.28 apply to all services, implemented once in `lib/vcore`. Interfaces are defined in C23 headers with explicit opcodes and wire structs (CDS 6.21). There's no IDL, no XML, no D-Bus and no message broker. Event classes (Reliable, State, Accumulate), the two error tiers, 64-bit IDs and present-credit-style flow control are all general.
 - **A.10** Every interface declares a state machine, its errors, and its behaviour across a service restart (CDS 16.13).
 - **A.11** Two domains that want to talk must be connected by something that holds capabilities to both. There's no global registry. Session Authority and the root supervisor do the introducing, through the start record and grants.
 
@@ -136,9 +136,9 @@ Three subsystems independently arrive at the same shape for bulk data. It's wort
      research/            evidence for decisions
      evidence/            measurements with their scripts
    kernel/                qk-core, qk-arch-*
-   runtime/               qos, generated chip crates
-   tools/                 machc, xtask, vaudit, cpu host client
-   lib/                   vcore, vsession, vlibc, vl-*
+   runtime/               bootimage, handoff, manifest (freestanding C23)
+   tools/                 machc, vimage, import_maps.py
+   lib/                   vcore (wire, deposits, session, timers), vlibc, vl-*
    services/              supervisor, store, netd, authority, ...
    drivers/               nvme, virtio-*, xhci, linlon, ...
    desktop/               scene-core, renderer, scanout, wm, shell
@@ -147,9 +147,9 @@ Three subsystems independently arrive at the same shape for bulk data. It's wort
    experiments/           qOS's, and new checkers
 ```
 
-- **A.16** One Cargo workspace for first-party code, with no registry access in the build (X.6).
-- **A.17** Kernel, runtime and services build on a stock pinned stable toolchain for `aarch64-unknown-none` and `riscv64`, as qOS's experiments do. Only guests and `std`-using code need the patched toolchain ([12](12-toolchain.md)).
-- **A.18** Crates are host-testable by default: logic sits behind a trait with hardware or kernel injected. It's how `qk-core`, `sys/tcp` and `lib/vx-fs` already work, and it's what makes the checkers possible.
+- **A.16** One `Makefile` for first-party C23 code, with no network or package-registry access in the build (X.6).
+- **A.17** Kernel, bootloader, runtime, and services build on stock GCC 16 / Clang 23 (`-std=c23`) with `ld.lld` and `lld-link` for `aarch64-none-elf` and `aarch64-unknown-windows` (UEFI). Only guests need a ported POSIX libc ([12](12-toolchain.md)).
+- **A.18** Modules are host-testable by default: logic sits behind an ops-struct interface (`QkPhys`, `VcCells`) with hardware or kernel injected. It's how `qk-core`, `bootimage`, `handoff`, and `vcore` work, and it's what makes host fuzzing and state-space checking fast.
 
 ## Verification approach
 
@@ -165,7 +165,7 @@ qOS's strongest idea is applied across the system.
 | TCP | Deterministic simulator, differential captures | N.15 |
 | Calls, the wait | Exhaustive, seeded flaws | `check-ipc` |
 | A Link's handshake | Exhaustive on a model, with store buffers | `check-link` |
-| Session protocol above that | Exhaustive in three small shapes on the shipped code, seeded flaws. Hostile bytes, allocation and real sessions by test | `session-check`, `lib/vcore/tests/session.rs` |
+| Session protocol above that | Host unit tests (`lib/vcore/test_vcore.c`) and historical `session-check` | `lib/vcore/test_vcore.c` |
 | Compile-time rules | `// @bad` and `// @ok` compile-fail cases at release opt level | qOS 03 |
 | Dependency budget | `vaudit` | X.16 |
 | Shim surface | Symbol list | P.4 |

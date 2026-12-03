@@ -57,7 +57,7 @@ From todhchai's SDK: every convenience layer is a thin wrapper over the same eve
                store, net clients                      (03)
 ```
 
-- **U.2** The SDK MUST be `forbid(unsafe_code)` except in crates that touch shared memory or the GPU boundary. No module starts a hidden thread (CDS 6.2), holds process-wide state, or takes over the loop.
+- **U.2** The SDK MUST isolate shared-memory and GPU-boundary code to named modules. No module starts a hidden thread (CDS 6.2), holds process-wide state, or takes over the loop.
 - **U.3** Conventions are the same across every module:
   - the application owns the loop, and all events arrive through one wait (C.12);
   - no main thread, and no modal call. Dialogs, menus and file pickers are asynchronous objects (study P2);
@@ -165,12 +165,12 @@ Text is the most underestimated part of a desktop. Valance needs shaping, bidire
 
 ## Languages and ABI
 
-- **U.17** A stable C ABI MUST exist for the SDK, as for the protocol (CDS 6.23): versioned, size-asserted records, handles and not pointers across the boundary, capability queries from version 1 (study P13). Rust is the primary language, and C ABI is how everyone else arrives. It's the only dynamic interface native programs use (C.21).
+- **U.17** A stable C23 ABI MUST exist for the SDK, as for the protocol (CDS 6.23): versioned, size-asserted records, handles and not pointers across the boundary, capability queries from version 1 (study P13). C23 is both the primary language and the ABI boundary, and it is the only dynamic interface native programs use (C.21).
 - **U.18** The first version is permanent. Records are versioned, and evolution is additive.
 
 ## Developer tools
 
-- **U.19** The SDK ships a project tool, built on cargo, that builds, signs and runs an application with its declared capabilities, and an offline manual. Documentation is an SDK deliverable, on the same schedule as the API, because a small platform lives or dies by it (from the CDS research: ecosystem starvation kills good designs).
+- **U.19** The SDK ships a project tool that builds, signs and runs an application with its declared capabilities, and an offline manual. Documentation is an SDK deliverable, on the same schedule as the API, because a small platform lives or dies by it (from the CDS research: ecosystem starvation kills good designs).
 - **U.20** An application package declares what it may ask for, in a manifest (G.11). A missing declaration fails predictably and early.
 
 ## Ports and compatibility

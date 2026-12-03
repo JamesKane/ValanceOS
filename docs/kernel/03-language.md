@@ -1,6 +1,8 @@
 # 03. Choosing the language
 
-**Recommendation: Rust, provisionally.** Ada was measured and came second.
+> **Superseded (2026-12-03, V-27): switched to modern C23.** The `../klinux` kernel spikes (`../klinux/spike-summary.md`) measured the same Kay-style capability object model and Lease/Window revocation across C23, C++23, Rust, Odin, and Embedded Swift. C23 led on kernel IPC speed (159 vs 213 ring-0 cycles per send; 1,613 vs 1,786 per round trip), produced the smallest `.text` (16.5 KB vs 33.3 KB), required zero runtime hooks, and kept exhaustive per-operation coverage via tagged unions with `-Wswitch-enum -Werror -fno-jump-tables`. The active Valance codebase has been rewritten in C23; the historical enforcement probe below is kept as record.
+
+**Original qOS recommendation: Rust, provisionally.** Ada was measured and came second.
 SPARK's prover, the part that could overturn this, was not: GNAT is
 installed, `gnatprove` is not, and Fedora doesn't package it. See "What
 would change this". The design in 04 to 06 went ahead on Rust.

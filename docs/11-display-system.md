@@ -1,7 +1,7 @@
 # Capability Display System: specification
 
 **Status:** Draft 0.4, 2026-11-05: Valance port of Draft 0.3. Nothing here has been implemented or measured.
-**Origin:** `../desktop/docs/spec/display-system.md`. Clause numbers are unchanged. Every change made in the port is listed under "Port notes" below.
+**Origin:** CDS Draft 0.3 specification. Clause numbers are unchanged. Every change made in the port is listed under "Port notes" below.
 **Target kernel:** qOS, merged into Valance ([02](02-kernel-contract.md), [`kernel/`](kernel/README.md)), itself a draft that has not run on hardware. Reference board: CIX Sky1 (Immortalis-G720 GPU, Linlon-D6 display). Second boards: Qualcomm SC8280XP (Q8B) and SpacemiT K3.
 **Working name:** Capability Display System (CDS). The name and the `cds.` prefix are placeholders.
 **Evidence base:** [`research/wayland/report.md`](research/wayland/report.md), with its notes beside it.
@@ -22,12 +22,13 @@ CDS is Valance's desktop shell layer. It is ported whole, because it is the most
 | 17.7, 17.8 | New clauses | No terminal protocols ([08](08-command-environment.md)) |
 | 17.6 | Note added | `winit` and `wgpu` are guest ports, not first-party dependencies |
 | 19.10 | New clause | Dependency policy |
+| Implementation language | Switched from Rust to modern C23 (2026-12-03, V-27) | `../klinux` spike results; Rust-specific idioms in older clauses (`#[interface]`, `forbid(unsafe_code)`, crates) translate to C23 headers, ops structs, and `-Wall -Wextra -Werror -Wswitch-enum` |
 
 Decisions D-1 to D-15 keep their numbers here. Project-wide decisions use V-numbers in [14](14-decisions.md).
 
 ## 0. How to read this document
 
-CDS is the display, input and desktop-integration layer for a capability-based microkernel OS. It is written in Rust and uses Vulkan for composition. It does what Wayland does, but it is built on native kernel IPC.
+CDS is the display, input and desktop-integration layer for a capability-based microkernel OS. It is written in modern C23 and uses Vulkan for composition. It does what Wayland does, but it is built on native kernel IPC.
 
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in RFC 2119.
 
@@ -138,7 +139,7 @@ qOS's API is a sketch. A "gap" below may mean only that the design has not reach
 
 ### Requests to the qOS design
 
-These are proposals for the kernel's owner. Nothing in `../qOS` has been changed by this work. Requests from the rest of Valance continue this numbering in [02](02-kernel-contract.md), from Q-12.
+These are proposals for the kernel contract. Requests from the rest of Valance continue this numbering in [02](02-kernel-contract.md), from Q-12.
 
 | ID | Request | Why | Priority | qOS session's view |
 |---|---|---|---|---|

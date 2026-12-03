@@ -39,7 +39,7 @@ The BSD socket API is from 1983, and it models a host with one address that dial
       └────────────┘               └──────────────┘
 ```
 
-- **N.1** The network stack MUST run in user space as a restartable domain, `netd`, `forbid(unsafe_code)`, with no capability reaching storage or the display.
+- **N.1** The network stack MUST run in user space as a restartable domain, `netd`, in audited C23 with no capability reaching storage or the display.
 - **N.2** A program MUST hold a **network grant** to reach the network at all. A grant names a selector: a destination, a domain pattern, a service, loopback, or "the Internet". Listening is a separate right, naming a port or service. Grants follow CDS 5.6 and 5.7, so they are listable and revocable. A program with no grant can't resolve a name.
 - **N.3** There's no global packet filter in the base system. Grants handle per-application policy, and inbound traffic reaches only an existing listener or flow. A filter for routers and gateways is out of scope for now.
 
@@ -86,13 +86,13 @@ That's almost what `netd` needs, already shaped for it. So:
 | IP, ICMP, ND | AbyssBSD-Rust `sys/inet`, `sys/net`, reworked | 21,246 and 10,282 lines. Shaped by FreeBSD's kernel and sockets, so less of it transfers |
 | Packet buffers | New: pools instead of `mbuf` | `sys/mbuf` is 2,007 lines, kernel-shaped |
 | `smoltcp` | **Not chosen for `netd`** | 7 crates, depth 3, so it passes policy. Built for embedded use: a good fit for the bootloader or a recovery environment, and a test oracle |
-| TLS | `rustls` with `ring` | 13 crates, depth 3, with C and assembly in `ring` (X.8). See below |
-| QUIC | First-party on `rustls`'s QUIC support, later | `quinn-proto`: 33 crates, over budget. `quiche`: 45, plus BoringSSL |
-| HTTP/1.1 parse | `httparse` | 0 dependencies |
-| HTTP/2 | First-party, if needed | `h2`: 18 crates |
-| DNS | First-party, small | `hickory-proto`: 48 crates, depth 10 |
-| Noise | `snow` | 3 crates, depth 2 |
-| WireGuard | First-party on Noise primitives | `boringtun`: 55 crates |
+| TLS | Trimmed C library (e.g. BearSSL / BoringSSL subset) | Audited C/assembly under X.8. See V-13 |
+| QUIC | First-party C23 over the TLS library, later | |
+| HTTP/1.1 parse | First-party C23 | |
+| HTTP/2 | First-party C23, if needed | |
+| DNS | First-party C23, small | |
+| Noise | First-party C23 over audited X25519/ChaCha20-Poly1305/BLAKE2s | |
+| WireGuard | First-party C23 on Noise primitives | |
 
 - **N.15** Lifted code MUST keep its testing: the deterministic simulator and differential captures come with it. "The wire is the specification" (AbyssBSD ADR-0019) applies. Valance has no socket-compatibility duty, so only wire behaviour is compared.
 - **N.16** The stack MUST run on a host against a simulated network, in CI, with loss, reordering, duplication and hostile packets, and fuzz its parsers (AC-20).

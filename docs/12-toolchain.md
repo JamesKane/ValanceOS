@@ -1,15 +1,15 @@
 # 12. Toolchain
 
-Status: draft 0, 2026-11-05. Nothing is built. Sibling projects have done this for Swift and C, not yet for Rust on a capability kernel.
+Status: draft 1, 2026-12-03. Updated for the modern C23 rewrite (V-27). The system lane builds today on stock GCC 16 + Clang 23 + `ld.lld` + `lld-link` via the root `Makefile`.
 
-How Valance is built, and how the Rust, clang, LLVM and debugging stacks come to run on it (O-5).
+How Valance is built, and how the clang, LLVM, GCC, and debugging stacks come to run on it (O-5).
 
 ## Two lanes
 
 | Lane | Toolchain | Builds |
 |---|---|---|
-| **System** | Stock stable Rust, pinned, `aarch64-unknown-none`, `riscv64gc-unknown-none-elf` (installed through rustup: `experiments/shape/build.sh` builds RISC-V's `core` with `RUSTC_BOOTSTRAP`, which is fine for an experiment and not for the real build) | Kernel, `qos`, `vcore`, services, drivers, `vl::*`, `rc` |
-| **Hosted** | Patched rustc and LLVM with a `*-unknown-valance` triple, with `std` | Guests, third-party crates that need `std`, applications that choose `std` |
+| **System** | Stock GCC 16 (host tools/tests) and Clang 23 + `ld.lld` / `lld-link` (`aarch64-none-elf`, `aarch64-unknown-windows` for UEFI), `-std=c23 -ffreestanding -fno-jump-tables` | Kernel (`qk-core`, `qk-arch-aarch64`), UEFI loader, `runtime/`, `vcore`, `machc`, `vimage`, services, drivers, `vl::*`, `rc` |
+| **Hosted** | Patched clang/LLVM (and optionally GCC/rustc) with a `*-unknown-valance` triple, on `vlibc` | Guests, third-party C/C++ tools |
 
 - **T.1** Everything needed to boot to a desktop MUST build in the system lane. The system doesn't depend on the patched toolchain or on a port of anything. It's the same split as VectraOS's D47: tier 0 builds with the stock toolchain, tier 1 needs the patched one.
 - **T.2** All first-party code is cross-built on a Linux host until self-hosting (AC-17). Linux here is only a build host.
@@ -72,19 +72,19 @@ rustc is Rust plus LLVM, and it needs both shims.
 
 ## Debugging
 
-**Decided: stock LLDB, against a native Rust debug stub.**
+**Decided: stock LLDB, against a native C23 debug stub.**
 
 ```text
  Linux host or Valance                 Valance target
  ┌────────────────┐    gdb-remote     ┌──────────────┐   Debug right  ┌─────────┐
  │ LLDB (stock)   │ ◀───────────────▶ │ debugd       │ ─────────────▶ │ target  │
- └────────────────┘  Stream or TCP    │ Rust         │     (Q-12)     │ domain  │
+ └────────────────┘  Stream or TCP    │ C23          │     (Q-12)     │ domain  │
                                       └──────────────┘                └─────────┘
 ```
 
-The obvious route is to port `lldb-server`. But `lldb-server` is a C++ program of 147 MB here, with 313 imported C library symbols, and it exists to wrap `ptrace`. LLDB needs only something that speaks gdb-remote. That's a far smaller piece, and it can be Rust.
+The obvious route is to port `lldb-server`. But `lldb-server` is a C++ program of 147 MB here, with 313 imported C library symbols, and it exists to wrap `ptrace`. LLDB needs only something that speaks gdb-remote. That's a far smaller piece, and it can be written cleanly in first-party C23.
 
-- **T.10** `debugd` MUST speak the gdb-remote protocol over a Stream, using the Debug right on a target (Q-12). `gdbstub` is measured at 11 crates, depth 2, and `gdbstub_arch` at 12, depth 3, so both pass policy. The stub is what LLDB, GDB and other tools already understand, so this also gives debugging from the Linux host from the first boot, before anything is ported. It needs no `ptrace` emulation (P.12).
+- **T.10** `debugd` MUST speak the gdb-remote protocol over a Stream, using the Debug right on a target (Q-12). The stub is what LLDB, GDB and other tools already understand, so this also gives debugging from the Linux host from the first boot, before anything is ported. It needs no `ptrace` emulation (P.12).
 - **T.11** LLDB's client runs as a guest on Valance later. It's built with `LLDB_ENABLE_LIBEDIT=OFF`, `LLDB_ENABLE_CURSES=OFF`, `LLDB_ENABLE_PYTHON=OFF`, `LLDB_ENABLE_LUA=OFF`, `LLDB_ENABLE_LIBXML2` as needed. It takes line input from its text window (R.2), and a target's stdio arrives over Streams.
 - **T.12** All debugging takes a capability. A developer can debug what they spawned, and an application can't be debugged without a grant. `Child` can't be sent, so a parent mints a separate, sendable Debug capability to give `debugd` (Q-12).
 - **T.13** Crash records (G.19) open in the same tools: `debugd` can serve one as a stopped target.
@@ -94,9 +94,9 @@ Symbols: DWARF 5. `gimli`, `object` and `addr2line` pass policy (0 to 1 dependen
 
 ## Building Valance
 
-- **T.15** One command builds an image: `cargo xtask image --board sky1`. It runs `machc`, builds the kernel, services and boot image, and signs it. `xtask` follows AbyssBSD-Rust's pattern, and it uses `std` as a host tool.
+- **T.15** The root `Makefile` builds the tools, bootloader, kernel, and host unit tests (`make all`, `make test`), and the Python runners verify real UEFI and kernel boots (`make test-boot`, `make test-kernel`).
 - **T.16** Builds MUST be reproducible and offline (X.6), and every artifact is hash-pinned. NeoVectra's ADR-0003 (no registries) is the direction.
-- **T.17** CI runs host tests, checkers, compile-fail cases at the release opt level, `vaudit`, and QEMU boot tests. Rust's discarded-const trap (qOS 03) means opt level matters.
+- **T.17** CI runs `make test`, `make test-boot`, `make test-kernel`, and `-Wall -Wextra -Werror -Wswitch-enum` across both GCC and Clang.
 
 ## A developer's session
 
@@ -106,15 +106,15 @@ rfork n
 bind -c $home/src/app /work
 bind /pkg/toolchain/bin /bin
 cd /work
-cargo build --offline
+make test
 ```
 
-The compiler runs with access to `/work` and the toolchain, not `$home`. Hostile proc macros and `build.rs` scripts are the supply-chain problem of every Rust project today, and P.15 reduces them to the project directory, with no extra machinery.
+The compiler runs with access to `/work` and the toolchain, not `$home`.
 
 ## Self-hosting
 
-- **T.18** Valance is self-hosting when a clean image, on a board, rebuilds its system lane with its own rustc and produces a bit-identical result to the cross-build (AC-17). Bit-identity is checked before claiming it.
-- **T.19** Building rustc and LLVM themselves on Valance isn't required for self-hosting. Bootstrapping those is a later goal, and CI can keep cross-building them.
+- **T.18** Valance is self-hosting when a clean image, on a board, rebuilds its system lane with its own clang/lld (or gcc) and produces a bit-identical result to the cross-build (AC-17). Bit-identity is checked before claiming it.
+- **T.19** Building clang and LLVM themselves on Valance isn't required for self-hosting. Bootstrapping those is a later goal, and CI can keep cross-building them.
 
 ## Risk
 

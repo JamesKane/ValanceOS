@@ -1,6 +1,6 @@
 # 10. Dependency policy
 
-Status: draft 0, 2026-11-05. The rule is the owner's (O-9), and so is the budget (V-5). The measurements are real.
+Status: draft 1, 2026-12-03. Updated for the move to modern C23 (V-27). The rule is the owner's (O-9), and so is the budget (V-5). The crate measurements below are preserved as historical record from the Rust phase; with the active codebase in C23, third-party code is limited to audited, trimmed C libraries (X.8–X.12) or written in-tree.
 
 > We may only use crates with shallow dependency trees that can be audited. Otherwise, we wrap high-quality C libraries that have all unused code paths ruthlessly removed, where a full rewrite in Rust is not practical.
 
@@ -12,11 +12,11 @@ Different code carries different risk, so the rule is applied at different stren
 
 | Tier | What | Third-party code |
 |---|---|---|
-| **0 Kernel** | `qk-core`, `qk-arch`, `qos`, the loader, `machc` output | **None.** `core` and `alloc` only, as qOS 03 recommends and AbyssBSD ADR-0002 practises |
-| **1 Trusted services** | Supply server, drivers, Store, `netd`, Session Authority, Scene Core, Key service | Vendored crates, inside budget, reviewed line by line |
-| **2 SDK and applications** | `vcore`, `vl::*`, first-party applications | Vendored crates, inside budget |
-| **3 Named C** | Mesa, `ring`, any codec | Per-library exception, trimmed and wrapped, X.8 to X.12 |
-| **4 Guests** | rustc, cargo, clang, LLVM, LLDB | Outside the budget, confined, never a dependency of tiers 0 to 2 (V-1) |
+| **0 Kernel** | `qk-core`, `qk-arch`, `boot/loader`, `runtime/`, `machc` output | **None.** Freestanding C23 (`<stddef.h>`, `<stdint.h>` only), zero libc, zero third-party code |
+| **1 Trusted services** | Supply server, drivers, Store, `netd`, Session Authority, Scene Core, Key service | Vendored, audited C libraries (trimmed per X.9) or first-party C23 |
+| **2 SDK and applications** | `vcore`, `vl::*`, first-party applications | Vendored, audited C libraries or first-party C23 |
+| **3 Named C** | Mesa, TLS/crypto, any codec | Per-library exception, trimmed and wrapped, X.8 to X.12 |
+| **4 Guests** | clang, LLVM, GCC, LLDB (and optionally rustc/cargo) | Outside the budget, confined, never a dependency of tiers 0 to 2 (V-1) |
 | **Host** | Build tools that don't ship | Rule of thumb only. Generated output is reviewed |
 
 Tier 0 is stricter than O-9 asks. The rule as given would permit shallow crates in the kernel. qOS's position is none, and a kernel has few reasons to want one.
@@ -49,9 +49,9 @@ Line count matters more than crate count, and it isn't measured yet: a 50-line c
 - **X.14** Code taken from sibling projects keeps its licence and history. All of them are the owner's. AbyssBSD-Rust and KaOS are BSD-2-Clause, and NeoVectra, VectraOS-swift, todhchai and croi are BSD-3-Clause, whose notices must be kept. Valance's own licence is V-3.
 - **X.15** Firmware blobs (`mali_csffw.bin`, VPU firmware) are listed, with their source and terms, and treated as foreign objects (qOS rule 12).
 
-## Measured candidates
+## Measured candidates (historical Rust crate survey)
 
-Resolved with `cargo tree` on 2026-11-05 against `aarch64-unknown-linux-gnu`, default features off unless noted. No crate code ran. Scripts and full data are in [`evidence/crates`](evidence/crates/). "Depth" is the longest chain below the crate.
+Resolved with `cargo tree` on 2026-11-05 against `aarch64-unknown-linux-gnu` before the move to C23, default features off unless noted. Kept as historical record in [`evidence/crates`](evidence/crates/). "Depth" is the longest chain below the crate.
 
 | Purpose | Crate | Crates | Depth | Native code | Verdict |
 |---|---|---|---|---|---|

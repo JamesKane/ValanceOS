@@ -22,7 +22,7 @@ read. Programs that aren't in a bundle stay ELF, and are loaded in user space.
 An **image** is one program, self-contained: a header, a table of segments, then
 page-aligned bytes. It's what `spawn` takes, and what a parent keeps. A **bundle** is
 a digest, a chip's name and a directory of images. The field layout is at the top
-of `runtime/bootimage/src/lib.rs`.
+of `runtime/bootimage/bootimage.h` and `runtime/bootimage/bootimage.c`.
 
 | Rule | Why |
 |---|---|
@@ -48,7 +48,7 @@ segment at its page with zeros, so no ELF header or neighbouring section comes a
 
 | Check | Result |
 |---|---|
-| Rules, each broken alone | every `Bad`, in `tests/format.rs` |
+| Rules, each broken alone | every `BiBad`, in `runtime/bootimage/test_format.c` |
 | Hostile bytes | 1,000,000 mutated images, no panic, and every one accepted is sound |
 | Flipped bits | 3,000, all found |
 | SHA-256 | FIPS vectors, the padding edges, and `sha256sum` on a real bundle |
@@ -63,7 +63,7 @@ segment at its page with zeros, so no ELF header or neighbouring section comes a
   signature, a key, and a place to keep it. None is here.
 - **Only a test kernel has been loaded** (08). No segment has been mapped with its
   flags, and no domain has been started from one.
-- **No TLS.** Rust's `thread_local!` needs Q-18 and a field here. Version 2.
+- **No TLS.** Thread-local storage (`PT_TLS`) needs Q-18 and a field here. Version 2.
 - **aarch64 only.** A bundle doesn't state its ISA: its chip implies it.
 - **One author.** The format, the tests and the mutants are the same hand's work,
   which is weaker than a review (04).

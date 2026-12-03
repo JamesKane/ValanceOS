@@ -55,7 +55,7 @@ We searched and found no evidence of consumer SSDs shipping FDP, nor of mainstre
  └────────────────┘
 ```
 
-- **S.1** The Store MUST run in user space as a restartable domain per volume, with no capability beyond its block session and what its clients hand it. It has no authority over the network or display. It is `forbid(unsafe_code)`.
+- **S.1** The Store MUST run in user space as a restartable domain per volume, with no capability beyond its block session and what its clients hand it. It has no authority over the network or display. It is pure C23 with no direct hardware access.
 
 ## Segments: the media layer
 
@@ -71,7 +71,7 @@ We searched and found no evidence of consumer SSDs shipping FDP, nor of mainstre
 ## Integrity
 
 - **S.10** Every block's hash MUST be held by its parent, forming a Merkle tree to the root. A read that fails verification MUST return a typed error, never data. There is no `fsck`: the design has nothing to repair, and a verifier that only reads is provided.
-- **S.11** Hash: BLAKE3 truncated to 128 bits, as Taisce chose, or the AEAD tag on encrypted volumes (S.17). Whether this is too slow for an SD-class core compared with XXH3 is V-9. Note `blake3` is measured at 6 crates with `cc` as a dependency: a pure-Rust build or first-party implementation is preferable, from the specification.
+- **S.11** Hash: BLAKE3 truncated to 128 bits, as Taisce chose, or the AEAD tag on encrypted volumes (S.17). Whether this is too slow for an SD-class core compared with XXH3 is V-9. First-party C23 or the upstream reference C implementation (with unused paths removed) fits directly with zero external build tooling.
 
 ## Commit
 

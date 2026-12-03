@@ -1,6 +1,6 @@
 # 14. Open decisions
 
-Status: draft 0, 2026-11-05. Each row has a recommendation, so that silence has a default. Numbers are stable: retire, never reuse. Display decisions keep their own D-numbers in [11](11-display-system.md) §21.
+Status: draft 1, 2026-12-03. Each row has a recommendation, so that silence has a default. Numbers are stable: retire, never reuse. Display decisions keep their own D-numbers in [11](11-display-system.md) §21.
 
 ## Needs the owner
 
@@ -17,20 +17,20 @@ These change other documents, and are the owner's to call.
 
 | ID | Decision | Recommendation | Settled by |
 |---|---|---|---|
-| V-6 | Upstream the Rust target? | Out of tree until it boots, then propose tier 3 | M5 |
-| V-7 | Pure half of `vlibc` | llvm-libc, selected by entrypoint, as in NeoVectra ADR-0033. Alternatives: a Rust rewrite with differential tests, `relibc` | Before M5 |
+| V-6 | *Retired (2026-12-03):* upstream the Rust target? | Superseded by V-27 (move to modern C23) | Closed |
+| V-7 | Pure half of `vlibc` | llvm-libc, selected by entrypoint, as in NeoVectra ADR-0033 | Before M5 |
 | V-8 | Store tree engine: CoW B+tree or Bε | B+tree behind a batch API (S.14), as a measurement and not a position: the two sibling projects disagree | Device simulator, M1 |
 | V-9 | Block hash: BLAKE3-128, XXH3, AEAD tag | BLAKE3-128, or the AEAD tag on encrypted volumes. Measure on an A520 core | M1 |
 | V-10 | Does panvk on G720 expose what `vl::gpu` needs? | Check Vulkan features before freezing the API. The API's shape survives either way | Before M6 |
 | V-11 | Shader language | Slang, as a host tool. WGSL lacks the pointers this design wants. `rust-gpu` worth a look | M6 |
-| V-13 | TLS provider | `rustls` with `ring`. Check for post-quantum key exchange. RustCrypto family is the alternative | Before M3 |
+| V-13 | TLS provider | Trimmed audited C library (e.g. BearSSL / BoringSSL subset) under X.8. Check for post-quantum key exchange | Before M3 |
 | V-14 | Wi-Fi | No design yet. Needs a survey of chips and firmware for target boards | M7 |
 | V-15 | No SSH server | `cpu` over Noise only. An SSH client stays possible for git | Decided unless the owner objects |
 | V-26 | How the first kernel shares a CPU | Round robin with a 10 ms slice, armed only at dispatch, until SchedContext (Q-7). 10 ms is a placeholder: there's no board to measure it on (`kernel/09`) | M2 |
 | V-25 | Entry state and handoff | MMU and caches off, `x0` the handoff, at the firmware's EL. A weak seed boots and says so, and refusing is the kernel's (`kernel/08`) | M2 |
 | V-24 | Boot image format | A flat, canonical table written at build time by `tools/vimage`, with a SHA-256 digest and no ELF in the kernel (`kernel/07`). Signing is separate and not designed | M2 |
 | V-17 | Are native programs statically linked? | Yes, with only the SDK's C ABI dynamic (C.21) | M2 |
-| V-18 | Cargo's network | Offline by default. Fetch is a separate step with a grant. Measure what cargo needs without curl | M5 |
+| V-18 | *Retired (2026-12-03):* Cargo's network | Superseded by V-27 (plain `Makefile` in C23, offline by default) | Closed |
 | V-19 | Native editor | Acme's model with modal keys available. Needed before M7 ends, since O-10 removes the alternatives | M7 |
 
 ## Kernel requests
@@ -75,3 +75,4 @@ Ruled by the owner on 2026-11-05.
 | V-3 | Project licence | **BSD-2-Clause.** Code lifted from BSD-3-Clause siblings keeps its notices (X.14) |
 | V-21 | Clean-room gap in `machine/` | **Closed.** Sky1's power-domain numbers are in `sky1-soc/01` 1.3.3, and K3's names and MPXY channel are in its `GPL-2.0 OR MIT` devicetree, under MIT. Neither GPL-only header is needed. X.13 allows BSD and MIT sources directly, so no separate session was ever required |
 | V-22 | How a note reaches a domain without holding the sender | **A one-way `Link` per domain, funded by the parent,** which gives the child's page away and keeps a read-only view. Posting never blocks: the same note coalesces, and a full ring of different ones is `Busy` |
+| V-27 | Implementation language (2026-12-03) | **Modern C23 (`-std=c23`)**, replacing Rust across all active code (`runtime/`, `tools/`, `lib/vcore`, `boot/`, `kernel/`, `user/probe`). Decided from `../klinux/spike-summary.md`: C23 won on kernel IPC speed (159 vs 213 ring-0 cycles per send; 1,613 vs 1,786 per round trip), produced the smallest `.text` (16.5 KB vs 33.3 KB), required zero runtime hooks, and kept exhaustive per-operation coverage via tagged unions + `-Wswitch-enum -Werror -fno-jump-tables`. Historical `experiments/` remain untouched |

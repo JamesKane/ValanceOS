@@ -32,10 +32,10 @@ This set of documents, then the merge.
 
 ### M1: Host core
 
-No kernel required. Everything runs on Linux under `cargo test`.
+No kernel required. Everything runs on Linux under `make test`.
 
-- `vcore` with a fake kernel: text, mem, session, wait. `sim_kernel.rs` is the start of that fake kernel.
-- Session protocol, with `#[interface]`, and a state-machine checker.
+- `vcore` state machines (`wire`, `deposits`, `session`, `timers`) with host unit tests.
+- Session protocol with C23 wire headers and a state-machine checker.
 - `rc` as a language.
 - Store core: segments, tree, commit, with the commit checker (AC-18), device simulator and fuzzer.
 - `netd` core: lift `sys/tcp`, simulated network (AC-20).
@@ -72,12 +72,12 @@ No kernel required. Everything runs on Linux under `cargo test`.
 
 ### M5: Hosted
 
-- `vlibc`, ELF loader, `std` port, libc++.
-- Cross-build rustc, clang, lld. Run them in QEMU.
+- `vlibc`, ELF loader, libc++.
+- Cross-build clang, lld (and optionally rustc). Run them in QEMU.
 
 Mesa needs threads, a libc and `dlopen`, so this has to precede M6. It's why the shim comes before the GPU, against the instinct to leave compatibility until late.
 
-**Done when:** rustc compiles a crate with proc macros on Valance (AC-23 partly).
+**Done when:** clang compiles and links a native C23 program on Valance (AC-23 partly).
 
 ### M6: Vulkan
 
@@ -127,7 +127,7 @@ CDS §20 holds AC-1 to AC-16. These continue that list. Thresholds are *(prov.)*
 | AC-26 | Power loss | Rig test: 1,000 cuts on each tested SD and NVMe device, with every mount clean and showing a committed prefix |
 | AC-27 | Dependency gate | `vaudit` fails on each seeded violation: over-budget crate, unrecorded build script, changed hash |
 | AC-28 | Boot to greeter | Reaches the greeter with no GPU stack, from the verified boot image |
-| AC-29 | Store under rustc | A full `cargo build` of a large workspace works, with incremental rebuilds correct |
+| AC-29 | Store under compiler | A full `make` build of a large C23 workspace works, with incremental rebuilds correct |
 | AC-30 | Availability | Killing the Store, `netd` or a driver under load leaves no client in undefined state |
 
 ## What isn't scheduled
@@ -138,8 +138,8 @@ Wi-Fi (V-14), a web engine (V-12), Bluetooth, printing, cameras, the NPU, the VP
 
 | Risk | Why |
 |---|---|
-| The toolkit (`vl::ui`) | No Rust toolkit passes policy. It's multi-year work anywhere |
-| Mesa on Valance | A big C program, needing a custom Rust GPU service and firmware on a new OS |
+| The toolkit (`vl::ui`) | First-party C23 UI toolkit is multi-year work anywhere |
+| Mesa on Valance | A big C program, needing a custom C23 GPU service and firmware on a new OS |
 | Kernel interface cost | Sessions work on a fake kernel, unpriced. M2 is the first real number |
 | The dependency rule's total cost | [10](10-dependency-policy.md) shows we write DNS, HTTP/2, QUIC and a toolkit ourselves |
 | Sky1's bus surviving aborts | Open in qOS. If it doesn't, Leases need rethinking there |
