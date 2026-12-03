@@ -18,13 +18,13 @@ uint32_t _start(void) {
 }
 """
 
-def build_elf(d: Path, name: str, extra=()):
+def build_elf(d: Path, name: str, target="aarch64-none-elf", extra=()):
     src = d / "p.c"
     src.write_text(PROGRAM)
     obj = d / f"{name}.o"
     out = d / name
     subprocess.run([
-        "clang", "--target=aarch64-none-elf", "-std=c23", "-ffreestanding",
+        "clang", f"--target={target}", "-std=c23", "-ffreestanding",
         "-fno-pic", "-fno-pie", "-fno-stack-protector", "-O1",
         "-c", str(src), "-o", str(obj),
     ], check=True)
@@ -98,5 +98,15 @@ with tempfile.TemporaryDirectory() as td:
     cut.write_bytes(raw[:70])
     res = run_vimage("sky1", str(d / "no.img"), f"x={cut}")
     assert res.returncode != 0 and "cut short" in res.stderr
+
+    rv_elf = build_elf(d, "rv", target="riscv64-none-elf")
+    rv_out = d / "k3.img"
+    r_rv = run_vimage("k3", str(rv_out), f"drv={rv_elf}:32768")
+    assert r_rv.returncode == 0, r_rv.stderr
+    l_rv = run_vimage("--list", str(rv_out))
+    assert l_rv.returncode == 0 and "chip k3, 1 images" in l_rv.stdout, l_rv.stdout
+
+    mix = run_vimage("virt", str(d / "mix.img"), f"a={elf}", f"b={rv_elf}")
+    assert mix.returncode != 0 and "mixed architectures" in mix.stderr, mix.stderr
 
 print("vimage: all real_elf tests passed")

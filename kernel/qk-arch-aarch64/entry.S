@@ -47,7 +47,7 @@ _start:
     mov x9, #(3 << 20)
     msr cpacr_el1, x9
     isb
-    bl kmain
+    bl qk_rt_kmain
 2:  wfe
     b 2b
 

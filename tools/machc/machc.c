@@ -2008,9 +2008,9 @@ int main(int argc, char **argv) {
     Class *classes = load_classes(dir, &nclasses);
     char *maps = xasprintf("%s/maps", dir);
 
-    static const char *const CHIPS[4] = { "sky1", "q8b", "k3", "virt" };
+    static const char *const CHIPS[5] = { "sky1", "q8b", "k3", "virt", "virt_rv64" };
     size_t bad = 0;
-    for (size_t i = 0; i < 4; ++i) {
+    for (size_t i = 0; i < 5; ++i) {
         const char *name = CHIPS[i];
         char *path = xasprintf("%s/%s.mach", dir, name);
         NodeVec nodes = load_file(path);

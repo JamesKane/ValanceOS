@@ -1,0 +1,157 @@
+# QEMU's riscv64 `virt` machine: the second ISA target enforcing the kernel's
+# architecture seams. Addresses are measured from QEMU's `-machine virt,dumpdtb=`
+# and OpenSBI boot output.
+machine virt_rv64 {
+  isa riscv64
+  ids 500
+  limit parents 8
+  coverage complete
+  block uart 0x10000000 0x1000
+  block plic 0x0c000000 0x400000
+  block clint 0x02000000 0x10000
+
+  supply always power root
+
+  instance uart {
+    regs 0x10000000 0x1000
+    needs always
+    lines 1
+    source Q measured by booting
+  }
+
+  instance plic {
+    regs 0x0c000000 0x400000
+    needs always
+    lines none
+    source Q measured by dumpdtb
+  }
+
+  instance clint {
+    regs 0x02000000 0x10000
+    needs always
+    lines none
+    source Q measured by dumpdtb
+  }
+
+  domain root as RootGrants top {
+    budget 64
+    image hello
+    own own CanSpawn
+  }
+  domain bad_pointers as BadPointers under root {
+    budget 0
+    image bad_pointers
+  }
+  domain unknown_call as UnknownCall under root {
+    budget 0
+    image unknown_call
+  }
+  domain read_kernel as ReadKernel under root {
+    budget 0
+    image read_kernel
+  }
+  domain write_kernel as WriteKernel under root {
+    budget 0
+    image write_kernel
+  }
+  domain touch_uart as TouchUart under root {
+    budget 0
+    image touch_uart
+  }
+  domain write_text as WriteText under root {
+    budget 0
+    image write_text
+  }
+  domain write_rodata as WriteRodata under root {
+    budget 0
+    image write_rodata
+  }
+  domain exec_data as ExecData under root {
+    budget 0
+    image exec_data
+  }
+  domain exec_stack as ExecStack under root {
+    budget 0
+    image exec_stack
+  }
+  domain privileged as Privileged under root {
+    budget 0
+    image privileged
+  }
+  domain stack_overflow as StackOverflow under root {
+    budget 0
+    image stack_overflow
+  }
+  domain null_jump as NullJump under root {
+    budget 0
+    image null_jump
+  }
+  domain spoof as Spoof under root {
+    budget 0
+    image spoof
+  }
+  domain dirty_regs as DirtyRegs under root {
+    budget 0
+    image dirty_regs
+  }
+  domain spin as Spin under root {
+    budget 0
+    image spin
+  }
+  domain fresh_regs as FreshRegs under root {
+    budget 0
+    image fresh_regs
+  }
+  domain call_keeps_regs as CallKeepsRegs under root {
+    budget 0
+    image call_keeps_regs
+  }
+  domain mask_irq as MaskIrq under root {
+    budget 0
+    image mask_irq
+  }
+  domain timer_off as TimerOff under root {
+    budget 0
+    image timer_off
+  }
+  domain touch_plic as TouchPlic under root {
+    budget 0
+    image touch_plic
+  }
+  domain touch_clint as TouchClint under root {
+    budget 0
+    image touch_clint
+  }
+  domain kill_parent as KillParent under root {
+    budget 0
+    image kill_parent
+  }
+  domain call_spin as CallSpin under root {
+    budget 0
+    image call_spin
+  }
+  domain regs_a as RegsA under root {
+    budget 0
+    image regs_a
+  }
+  domain regs_b as RegsB under root {
+    budget 0
+    image regs_b
+  }
+  domain ipc_server as IpcServer under root {
+    budget 0
+    image ipc_server
+    ep server Echo
+  }
+  domain ipc_client as IpcClient under root {
+    budget 0
+    image ipc_client
+    ep endpoint Echo
+  }
+  domain last as Last under root {
+    budget 0
+    image last
+  }
+
+  timer generic always-on
+}

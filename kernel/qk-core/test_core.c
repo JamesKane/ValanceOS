@@ -122,6 +122,35 @@ static void test_frames(void) {
 }
 
 static void test_access_bits(void) {
+#if defined(QK_MMU_RISCV64)
+    struct {
+        enum QkAccess a;
+        uint64_t r;
+        uint64_t w;
+        uint64_t x;
+        uint64_t u;
+    } cases[8] = {
+        { QK_ACCESS_KERNEL_RX, 1, 0, 1, 0 },
+        { QK_ACCESS_KERNEL_RO, 1, 0, 0, 0 },
+        { QK_ACCESS_KERNEL_RW, 1, 1, 0, 0 },
+        { QK_ACCESS_DEVICE, 1, 1, 0, 0 },
+        { QK_ACCESS_USER_RX, 1, 0, 1, 1 },
+        { QK_ACCESS_USER_RO, 1, 0, 0, 1 },
+        { QK_ACCESS_USER_RW, 1, 1, 0, 1 },
+        { QK_ACCESS_USER_DEVICE, 1, 1, 0, 1 },
+    };
+    for (size_t i = 0; i < 8; ++i) {
+        uint64_t e = qk_mmu_entry(0x8000'1000, cases[i].a);
+        CHECK((e & 1u) == 1u, "valid");
+        CHECK((((e >> 10) & 0x0fff'ffff'ffffULL) << 12) == 0x8000'1000ULL, "ppn");
+        CHECK(((e >> 1) & 1u) == cases[i].r, "r");
+        CHECK(((e >> 2) & 1u) == cases[i].w, "w");
+        CHECK(((e >> 3) & 1u) == cases[i].x, "x");
+        CHECK(((e >> 4) & 1u) == cases[i].u, "u");
+        CHECK(((e >> 6) & 1u) == 1u, "a");
+        CHECK(((e >> 7) & 1u) == cases[i].w, "d");
+    }
+#else
     struct {
         enum QkAccess a;
         uint64_t ap;
@@ -146,6 +175,7 @@ static void test_access_bits(void) {
         CHECK(((e >> 10) & 1u) == 1u, "af");
         CHECK(((e >> 2) & 7u) == (cases[i].a == QK_ACCESS_DEVICE ? 1u : 0u), "attr");
     }
+#endif
 }
 
 static void test_mmu_and_load(void) {
@@ -328,10 +358,6 @@ static void test_sched_and_sys(void) {
     CHECK(qk_sys_decode(QK_SYS_KILL, 2, 0, 0).kind == QK_CALL_KILL, "kill");
     CHECK(qk_sys_decode(QK_SYS_CLOSE, 1, 0, 0).kind == QK_CALL_CLOSE, "close");
     CHECK(qk_sys_decode(1000, 0, 0, 0).kind == QK_CALL_UNKNOWN, "unknown");
-    CHECK(qk_sys_classify(0x15ULL << 26).kind == QK_TRAP_CALL, "call");
-    CHECK(qk_sys_classify(0x24ULL << 26).kind == QK_TRAP_DATA, "data");
-    CHECK(qk_sys_interrupt(27).kind == QK_IRQ_TIMER, "timer");
-    CHECK(qk_sys_interrupt(1023).kind == QK_IRQ_SPURIOUS, "spurious");
 }
 
 int main(void) {

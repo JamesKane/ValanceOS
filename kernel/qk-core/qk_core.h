@@ -42,7 +42,7 @@ bool qk_frames_take(QkFrames *f, const QkPhys *phys, uint64_t *out_page);
 void qk_frames_put(QkFrames *f, const QkPhys *phys, uint64_t page);
 uint64_t qk_frames_left(const QkFrames *f);
 
-// ---- AArch64 Stage 1 MMU tables --------------------------------------------
+// ---- Page tables (implemented per ISA in kernel/qk-arch-<isa>/mmu.c) -------
 
 enum QkAccess : uint8_t {
     QK_ACCESS_KERNEL_RX = 0,
@@ -256,7 +256,6 @@ static constexpr uint64_t QK_SYS_LEASE_DONE = 13;
 
 static constexpr uint64_t QK_REFUSED = UINT64_MAX;
 static constexpr uint64_t QK_DEBUG_MAX = 256;
-static constexpr uint32_t QK_TIMER_LINE = 27;
 
 enum QkCallKind : uint8_t {
     QK_CALL_EXIT = 0,
@@ -283,32 +282,4 @@ typedef struct {
     uint64_t c;
 } QkCall;
 
-enum QkTrapKind : uint8_t {
-    QK_TRAP_CALL = 0,
-    QK_TRAP_INSTRUCTION,
-    QK_TRAP_DATA,
-    QK_TRAP_PC,
-    QK_TRAP_SP,
-    QK_TRAP_ILLEGAL,
-    QK_TRAP_OTHER,
-};
-
-typedef struct {
-    enum QkTrapKind kind;
-    uint8_t ec;
-} QkTrap;
-
-enum QkIrqKind : uint8_t {
-    QK_IRQ_TIMER = 0,
-    QK_IRQ_SPURIOUS,
-    QK_IRQ_OTHER,
-};
-
-typedef struct {
-    enum QkIrqKind kind;
-    uint32_t id;
-} QkIrq;
-
 QkCall qk_sys_decode(uint64_t number, uint64_t a, uint64_t b, uint64_t c);
-QkTrap qk_sys_classify(uint64_t esr);
-QkIrq qk_sys_interrupt(uint32_t id);

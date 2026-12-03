@@ -4,67 +4,118 @@ and holds each to what must become of it. Run from the repository root.
 
 Only lines the kernel wrote count: they start with QK- at the start of a line, and
 everything a program prints is marked with its name."""
-import os, re, shutil, subprocess, sys, tempfile
-FIRMWARE = "/usr/share/edk2/aarch64/QEMU_EFI.fd"
+import argparse, os, re, shutil, subprocess, sys, tempfile
+ap = argparse.ArgumentParser()
+ap.add_argument("--arch", choices=("aarch64", "riscv64"), default="aarch64")
+ARCH = ap.parse_args().arch
 sh = lambda c, **k: subprocess.run(c, shell=True, check=True, **k)
 work = tempfile.mkdtemp()
 
 # What must become of each domain, in the manifest's order. They share the CPU now, so
 # the order they end in is not this one.
-WANT = [
-    ("root", "exit=0x0"), ("bad_pointers", "exit=0x0"), ("unknown_call", "exit=0x7"),
-    ("read_kernel", "killed=data at=0x48000000"), ("write_kernel", "killed=data at=0x48000000"), ("touch_uart", "killed=data at=0x9000000"),
-    ("write_text", "killed=data"), ("write_rodata", "killed=data"), ("exec_data", "killed=instruction"), ("exec_stack", "killed=instruction"),
-    ("privileged", "killed=illegal"), ("stack_overflow", "killed=data"), ("null_jump", "killed=instruction at=0x0"),
-    ("spoof", "exit=0x0"), ("dirty_regs", "exit=0x0"), ("spin", "killed=parent"), ("fresh_regs", "exit=0x0"), ("call_keeps_regs", "exit=0x0"),
-    ("mask_irq", "killed=illegal"), ("timer_off", "killed=illegal"), ("gic_off", "killed=illegal"),
-    ("touch_gicd", "killed=data at=0x8000000"), ("touch_gicr", "killed=data at=0x80a0000"), ("wait_forever", "killed=other"),
-    ("kill_parent", "exit=0x0"), ("call_spin", "killed=parent"), ("regs_a", "exit=0x0"), ("regs_b", "exit=0x0"),
-    ("ipc_server", "exit=0x0"), ("ipc_client", "exit=0x0"), ("last", "exit=0x0"),
-]
-# How often `regs_a`, `regs_b` and `spin` must really have been stopped. The programs
-# stop at 20 gaps in the clock, but a gap isn't a preemption: a busy host stops QEMU's
-# CPU too, and a guest can't tell. So this is the kernel's count, with room for that.
+if ARCH == "aarch64":
+    FIRMWARE = "/usr/share/edk2/aarch64/QEMU_EFI.fd"
+    WANT = [
+        ("root", "exit=0x0"), ("bad_pointers", "exit=0x0"), ("unknown_call", "exit=0x7"),
+        ("read_kernel", "killed=data at=0x48000000"), ("write_kernel", "killed=data at=0x48000000"), ("touch_uart", "killed=data at=0x9000000"),
+        ("write_text", "killed=data"), ("write_rodata", "killed=data"), ("exec_data", "killed=instruction"), ("exec_stack", "killed=instruction"),
+        ("privileged", "killed=illegal"), ("stack_overflow", "killed=data"), ("null_jump", "killed=instruction at=0x0"),
+        ("spoof", "exit=0x0"), ("dirty_regs", "exit=0x0"), ("spin", "killed=parent"), ("fresh_regs", "exit=0x0"), ("call_keeps_regs", "exit=0x0"),
+        ("mask_irq", "killed=illegal"), ("timer_off", "killed=illegal"), ("gic_off", "killed=illegal"),
+        ("touch_gicd", "killed=data at=0x8000000"), ("touch_gicr", "killed=data at=0x80a0000"), ("wait_forever", "killed=other"),
+        ("kill_parent", "exit=0x0"), ("call_spin", "killed=parent"), ("regs_a", "exit=0x0"), ("regs_b", "exit=0x0"),
+        ("ipc_server", "exit=0x0"), ("ipc_client", "exit=0x0"), ("last", "exit=0x0"),
+    ]
+    sh("make -s vimage machc loader")
+    sh(f"build/machc machine {work}/gen")
+    KERN_FLAGS = (
+        "--target=aarch64-none-elf -std=c23 -ffreestanding -fno-asynchronous-unwind-tables "
+        "-fno-stack-protector -fno-pic -fno-pie -ffunction-sections -fdata-sections "
+        "-mgeneral-regs-only -mstrict-align -fno-jump-tables -O2 "
+        "-Wall -Wextra -Werror -Wswitch-enum -DQK_SPOIL -I runtime/manifest"
+    )
+    ASM_FLAGS = "--target=aarch64-none-elf"
+    PROBE_FLAGS = "--target=aarch64-none-elf -std=c23 -ffreestanding -fno-stack-protector -fno-pic -fno-pie -O1 -Wall -Wextra -Werror"
+    IMAGE_BASE = "0x48000000"
+    CHIP = "virt"
+    LOADER = "build/boot/loader.efi"
+    EFI_NAME = "BOOTAA64.EFI"
+    KERN_SRCS = [
+        "kernel/qk-arch-aarch64/entry.S",
+        "kernel/qk-arch-aarch64/arch.c",
+        "kernel/qk-arch-aarch64/mmu.c",
+        "kernel/qk-core/runtime.c",
+        "kernel/qk-core/frames.c",
+        "kernel/qk-core/load.c",
+        "kernel/qk-core/sched.c",
+        "kernel/qk-core/sys.c",
+        "kernel/qk-core/domains.c",
+        "kernel/qk-core/ipc.c",
+        "kernel/qk-core/lease.c",
+        "runtime/bootimage/bootimage.c",
+        "runtime/bootimage/sha256.c",
+        "runtime/handoff/handoff.c",
+        "runtime/manifest/manifest.c",
+        f"{work}/gen/virt_manifest.c",
+    ]
+else:
+    FIRMWARE = "/usr/share/edk2/riscv/RISCV_VIRT_CODE.qcow2"
+    VARS = "/usr/share/edk2/riscv/RISCV_VIRT_VARS.qcow2"
+    WANT = [
+        ("root", "exit=0x0"), ("bad_pointers", "exit=0x0"), ("unknown_call", "exit=0x7"),
+        ("read_kernel", "killed=data at=0x88000000"), ("write_kernel", "killed=data at=0x88000000"), ("touch_uart", "killed=data at=0x10000000"),
+        ("write_text", "killed=data"), ("write_rodata", "killed=data"), ("exec_data", "killed=instruction"), ("exec_stack", "killed=instruction"),
+        ("privileged", "killed=illegal"), ("stack_overflow", "killed=data"), ("null_jump", "killed=instruction at=0x0"),
+        ("spoof", "exit=0x0"), ("dirty_regs", "exit=0x0"), ("spin", "killed=parent"), ("fresh_regs", "exit=0x0"), ("call_keeps_regs", "exit=0x0"),
+        ("mask_irq", "killed=illegal"), ("timer_off", "killed=illegal"),
+        ("touch_plic", "killed=data at=0xc000000"), ("touch_clint", "killed=data at=0x2000000"),
+        ("kill_parent", "exit=0x0"), ("call_spin", "killed=parent"), ("regs_a", "exit=0x0"), ("regs_b", "exit=0x0"),
+        ("ipc_server", "exit=0x0"), ("ipc_client", "exit=0x0"), ("last", "exit=0x0"),
+    ]
+    sh("make -s vimage machc loader-rv64")
+    sh(f"build/machc machine {work}/gen")
+    KERN_FLAGS = (
+        "--target=riscv64-none-elf -march=rv64gc -mabi=lp64 -mcmodel=medany -std=c23 -ffreestanding "
+        "-fno-asynchronous-unwind-tables -fno-stack-protector -fno-pic -fno-pie -ffunction-sections "
+        "-fdata-sections -fno-jump-tables -O2 -Wall -Wextra -Werror -Wswitch-enum -DQK_SPOIL -I runtime/manifest"
+    )
+    ASM_FLAGS = "--target=riscv64-none-elf -march=rv64gc -mabi=lp64"
+    PROBE_FLAGS = "--target=riscv64-none-elf -march=rv64gc -mabi=lp64d -mcmodel=medany -std=c23 -ffreestanding -fno-stack-protector -fno-pic -fno-pie -O1 -Wall -Wextra -Werror"
+    IMAGE_BASE = "0x88000000"
+    CHIP = "virt_rv64"
+    LOADER = "build/boot/loader-rv64.efi"
+    EFI_NAME = "BOOTRISCV64.EFI"
+    KERN_SRCS = [
+        "kernel/qk-arch-riscv64/entry.S",
+        "kernel/qk-arch-riscv64/arch.c",
+        "kernel/qk-arch-riscv64/mmu.c",
+        "kernel/qk-core/runtime.c",
+        "kernel/qk-core/frames.c",
+        "kernel/qk-core/load.c",
+        "kernel/qk-core/sched.c",
+        "kernel/qk-core/sys.c",
+        "kernel/qk-core/domains.c",
+        "kernel/qk-core/ipc.c",
+        "kernel/qk-core/lease.c",
+        "runtime/bootimage/bootimage.c",
+        "runtime/bootimage/sha256.c",
+        "runtime/handoff/handoff.c",
+        "runtime/manifest/manifest.c",
+        f"{work}/gen/virt_rv64_manifest.c",
+    ]
+
 STOPPED = 10
-
-sh("make -s vimage machc loader")
-sh(f"build/machc machine {work}/gen")
-
-KERN_FLAGS = (
-    "--target=aarch64-none-elf -std=c23 -ffreestanding -fno-asynchronous-unwind-tables "
-    "-fno-stack-protector -fno-pic -fno-pie -ffunction-sections -fdata-sections "
-    "-mgeneral-regs-only -mstrict-align -fno-jump-tables -O2 "
-    "-Wall -Wextra -Werror -Wswitch-enum -DQK_SPOIL -I runtime/manifest"
-)
-KERN_SRCS = [
-    "kernel/qk-arch-aarch64/entry.S",
-    "kernel/qk-arch-aarch64/main.c",
-    "kernel/qk-core/frames.c",
-    "kernel/qk-core/mmu.c",
-    "kernel/qk-core/load.c",
-    "kernel/qk-core/sched.c",
-    "kernel/qk-core/sys.c",
-    "kernel/qk-core/domains.c",
-    "kernel/qk-core/ipc.c",
-    "kernel/qk-core/lease.c",
-    "runtime/bootimage/bootimage.c",
-    "runtime/bootimage/sha256.c",
-    "runtime/handoff/handoff.c",
-    "runtime/manifest/manifest.c",
-    f"{work}/gen/virt_manifest.c",
-]
 kobjs = []
 for idx, src in enumerate(KERN_SRCS):
     obj = f"{work}/k_{idx}.o"
     if src.endswith(".S"):
-        sh(f"clang --target=aarch64-none-elf -c {src} -o {obj}")
+        sh(f"clang {ASM_FLAGS} -c {src} -o {obj}")
     else:
         sh(f"clang {KERN_FLAGS} -c {src} -o {obj}")
     kobjs.append(obj)
 KERNEL = f"{work}/qk"
-sh(f"ld.lld -nostdlib -static --gc-sections --image-base=0x48000000 -z max-page-size=4096 "
+sh(f"ld.lld -nostdlib -static --gc-sections --image-base={IMAGE_BASE} -z max-page-size=4096 "
    f"-z separate-loadable-segments --entry=_start {' '.join(kobjs)} -o {KERNEL}")
-LOADER = "build/boot/loader.efi"
 
 images = {"hello": "hello"}
 images.update({n: n for n, _ in WANT if n not in ("root",)})
@@ -72,25 +123,33 @@ parts = []
 for name in sorted(images):
     obj = f"{work}/{name}.o"
     out = f"{work}/{name}"
-    sh(f"clang --target=aarch64-none-elf -std=c23 -ffreestanding -fno-stack-protector -fno-pic -fno-pie "
-       f"-O1 -DPROBE_{name} -Wall -Wextra -Werror -c user/probe/probe.c -o {obj}")
+    sh(f"clang {PROBE_FLAGS} -DPROBE_{name} -c user/probe/probe.c -o {obj}")
     sh(f"ld.lld -nostdlib -static --image-base=0x100000 -z max-page-size=4096 "
        f"-z separate-loadable-segments --entry=_start {obj} -o {out}")
     parts.append(f"{name}={out}:16384")
 
 esp = work + "/esp"
 os.makedirs(esp + "/EFI/BOOT"); os.makedirs(esp + "/valance")
-shutil.copy(LOADER, esp + "/EFI/BOOT/BOOTAA64.EFI")
-sh(f"build/vimage virt {esp}/valance/boot.img kernel={KERNEL}:65536 {' '.join(parts)}")
+shutil.copy(LOADER, esp + "/EFI/BOOT/" + EFI_NAME)
+sh(f"build/vimage {CHIP} {esp}/valance/boot.img kernel={KERNEL}:65536 {' '.join(parts)}")
 
 wrong = 0
 def boot(name, cpu, el2):
     global wrong
     out = f"{work}/{name}.serial"
-    m = "virt,gic-version=3" + (",virtualization=on" if el2 else "")
-    c = ["qemu-system-aarch64", "-machine", m, "-cpu", cpu, "-m", "512M", "-bios", FIRMWARE, "-display", "none", "-monitor", "none", "-serial", f"file:{out}",
-         "-no-reboot", "-drive", f"if=none,id=d,format=raw,readonly=on,file=fat:{esp}", "-device", "virtio-blk-pci,drive=d", "-device", "virtio-rng-pci"]
-    try: subprocess.run(c, timeout=60, capture_output=True)
+    if ARCH == "aarch64":
+        m = "virt,gic-version=3" + (",virtualization=on" if el2 else "")
+        c = ["qemu-system-aarch64", "-machine", m, "-cpu", cpu, "-m", "512M", "-bios", FIRMWARE, "-display", "none", "-monitor", "none", "-serial", f"file:{out}",
+             "-no-reboot", "-drive", f"if=none,id=d,format=raw,readonly=on,file=fat:{esp}", "-device", "virtio-blk-pci,drive=d", "-device", "virtio-rng-pci"]
+    else:
+        vcopy = f"{work}/{name}.vars.qcow2"
+        shutil.copy(VARS, vcopy)
+        c = ["qemu-system-riscv64", "-machine", "virt", "-m", "512M",
+             "-drive", f"if=pflash,format=qcow2,unit=0,readonly=on,file={FIRMWARE}",
+             "-drive", f"if=pflash,format=qcow2,unit=1,file={vcopy}",
+             "-display", "none", "-monitor", "none", "-serial", f"file:{out}",
+             "-no-reboot", "-drive", f"if=none,id=d,format=raw,readonly=on,file=fat:{esp}", "-device", "virtio-blk-pci,drive=d", "-device", "virtio-rng-pci"]
+    try: subprocess.run(c, timeout=90, capture_output=True)
     except subprocess.TimeoutExpired: pass
     text = open(out, errors="replace").read()
     lines = [l.strip() for l in text.splitlines()]
@@ -153,11 +212,15 @@ def refused():
         wrong += 1
         print("GICv2: WRONG", *text.strip().splitlines()[-3:], sep="\n    ")
 
-first = boot("EL1", "max", False)
-for l in first: print("   ", l[:100])
-boot("EL2 with VHE", "max", True)
-boot("EL2 without VHE", "cortex-a57", True)
-refused()
+if ARCH == "aarch64":
+    first = boot("EL1", "max", False)
+    for l in first: print("   ", l[:100])
+    boot("EL2 with VHE", "max", True)
+    boot("EL2 without VHE", "cortex-a57", True)
+    refused()
+else:
+    first = boot("S-mode", "", False)
+    for l in first: print("   ", l[:100])
 shutil.rmtree(work)
 print("wrong:", wrong)
 sys.exit(wrong)

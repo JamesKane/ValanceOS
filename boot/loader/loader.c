@@ -212,6 +212,7 @@ static const char *efi_read_file(const Efi *efi, EfiHandle image, const uint16_t
     return nullptr;
 }
 
+#if defined(__aarch64__)
 static bool cpu_random(uint8_t out[32]) {
     uint64_t id = 0;
     __asm__ volatile("mrs %0, ID_AA64ISAR0_EL1" : "=r"(id));
@@ -228,6 +229,100 @@ static bool cpu_random(uint8_t out[32]) {
     return true;
 }
 
+static uint64_t counter_now(void) {
+    uint64_t t = 0;
+    __asm__ volatile("mrs %0, CNTPCT_EL0" : "=r"(t));
+    return t;
+}
+
+static uint32_t current_el(void) {
+    uint64_t v = 0;
+    __asm__ volatile("mrs %0, CurrentEL" : "=r"(v));
+    return (uint32_t)((v >> 2) & 3u);
+}
+
+static void clean_range(uint64_t a, uint64_t n) {
+    for (uint64_t p = a & ~63ULL; p < a + n; p += 64) {
+        __asm__ volatile("dc cvac, %0" ::"r"(p) : "memory");
+    }
+}
+
+static void mem_barrier(void) {
+    __asm__ volatile("dsb sy" ::: "memory");
+}
+
+[[noreturn]] static void enter_kernel(uint64_t entry, uint64_t handoff) {
+    register uint64_t x1 __asm__("x1") = handoff;
+    register uint64_t x2 __asm__("x2") = entry;
+    __asm__ volatile(
+        "msr daifset, #0xf\n"
+        "mrs x9, CurrentEL\n"
+        "cmp x9, #8\n"
+        "b.eq 2f\n"
+        "mrs x9, sctlr_el1\n"
+        "bic x9, x9, #1\n"
+        "bic x9, x9, #4\n"
+        "bic x9, x9, #0x1000\n"
+        "msr sctlr_el1, x9\n"
+        "b 3f\n"
+        "2:\n"
+        "mrs x9, sctlr_el2\n"
+        "bic x9, x9, #1\n"
+        "bic x9, x9, #4\n"
+        "bic x9, x9, #0x1000\n"
+        "msr sctlr_el2, x9\n"
+        "3:\n"
+        "isb\n"
+        "ic iallu\n"
+        "dsb sy\n"
+        "isb\n"
+        "mov x0, x1\n"
+        "br x2\n" ::"r"(x1),
+        "r"(x2) : "x0", "x9", "memory");
+    __builtin_unreachable();
+}
+#elif defined(__riscv)
+static bool cpu_random(uint8_t out[32]) {
+    (void)out;
+    return false;
+}
+
+static uint64_t counter_now(void) {
+    uint64_t t = 0;
+    __asm__ volatile("rdtime %0" : "=r"(t));
+    return t;
+}
+
+static uint32_t current_el(void) {
+    return 1; // S-mode
+}
+
+static void clean_range(uint64_t a, uint64_t n) {
+    (void)a;
+    (void)n;
+}
+
+static void mem_barrier(void) {
+    __asm__ volatile("fence rw, rw\nfence.i" ::: "memory");
+}
+
+[[noreturn]] static void enter_kernel(uint64_t entry, uint64_t handoff) {
+    register uint64_t a0 __asm__("a0") = handoff;
+    register uint64_t t0 __asm__("t0") = entry;
+    __asm__ volatile(
+        "csrci sstatus, 2\n"
+        "csrw sie, zero\n"
+        "csrw satp, zero\n"
+        "sfence.vma\n"
+        "fence.i\n"
+        "jr %1\n" ::"r"(a0),
+        "r"(t0) : "memory");
+    __builtin_unreachable();
+}
+#else
+#error "unsupported architecture"
+#endif
+
 static uint32_t gather_seed(const Efi *efi, uint8_t seed_out[32]) {
     uint8_t pool[72] = {};
     uint32_t from = 0;
@@ -241,17 +336,10 @@ static uint32_t gather_seed(const Efi *efi, uint8_t seed_out[32]) {
         memcpy(pool + 32, cpu, 32);
         from |= HO_FROM_CPU;
     }
-    uint64_t t = 0;
-    __asm__ volatile("mrs %0, CNTPCT_EL0" : "=r"(t));
+    uint64_t t = counter_now();
     for (size_t i = 0; i < 8; ++i) pool[64 + i] = (uint8_t)(t >> (i * 8));
     bi_sha256(pool, sizeof(pool), seed_out);
     return from == 0 ? HO_FROM_COUNTER : from;
-}
-
-static uint32_t current_el(void) {
-    uint64_t v = 0;
-    __asm__ volatile("mrs %0, CurrentEL" : "=r"(v));
-    return (uint32_t)((v >> 2) & 3u);
 }
 
 static enum HoBad add_map(HoRegions *m, const uint8_t *buf, size_t size, size_t stride) {
@@ -291,43 +379,6 @@ static enum HoBad keep_table(HoRegions *m, uint64_t at, uint64_t bytes) {
     }
     if (is_free) return ho_regions_claim(m, a, e - a, HO_KIND_TABLES);
     return HO_OK;
-}
-
-static void clean_range(uint64_t a, uint64_t n) {
-    for (uint64_t p = a & ~63ULL; p < a + n; p += 64) {
-        __asm__ volatile("dc cvac, %0" ::"r"(p) : "memory");
-    }
-}
-
-[[noreturn]] static void enter_kernel(uint64_t entry, uint64_t handoff) {
-    register uint64_t x1 __asm__("x1") = handoff;
-    register uint64_t x2 __asm__("x2") = entry;
-    __asm__ volatile(
-        "msr daifset, #0xf\n"
-        "mrs x9, CurrentEL\n"
-        "cmp x9, #8\n"
-        "b.eq 2f\n"
-        "mrs x9, sctlr_el1\n"
-        "bic x9, x9, #1\n"
-        "bic x9, x9, #4\n"
-        "bic x9, x9, #0x1000\n"
-        "msr sctlr_el1, x9\n"
-        "b 3f\n"
-        "2:\n"
-        "mrs x9, sctlr_el2\n"
-        "bic x9, x9, #1\n"
-        "bic x9, x9, #4\n"
-        "bic x9, x9, #0x1000\n"
-        "msr sctlr_el2, x9\n"
-        "3:\n"
-        "isb\n"
-        "ic iallu\n"
-        "dsb sy\n"
-        "isb\n"
-        "mov x0, x1\n"
-        "br x2\n" ::"r"(x1),
-        "r"(x2) : "x0", "x9", "memory");
-    __builtin_unreachable();
 }
 
 static HoRegions g_map;
@@ -431,7 +482,7 @@ static const char *load_and_boot(EfiHandle image, const EfiSystemTable *st, cons
             for (size_t i = 0; i < nspans; ++i) clean_range(span_base[i], span_len[i]);
             clean_range(bundle_at, (uint64_t)bundle_len);
             clean_range(block, (uint64_t)block_bytes);
-            __asm__ volatile("dsb sy" ::: "memory");
+            mem_barrier();
             enter_kernel(kernel.entry, block);
         }
     }

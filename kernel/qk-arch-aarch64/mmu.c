@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// AArch64 Stage 1 page tables (4 KiB pages, 48-bit VA).
-#include "qk_core.h"
+// AArch64 Stage 1 page tables (4 KiB pages, 48-bit VA, 4 levels).
+#include "../qk-core/qk_core.h"
 
 static constexpr uint64_t VALID = 1ULL;
 static constexpr uint64_t TABLE = 1ULL << 1;

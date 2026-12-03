@@ -10,6 +10,7 @@
 
 static constexpr uint64_t DEFAULT_STACK = 64 * 1024;
 static constexpr uint16_t EM_AARCH64 = 183;
+static constexpr uint16_t EM_RISCV = 243;
 static constexpr uint16_t ET_EXEC = 2;
 static constexpr uint32_t PT_LOAD = 1;
 static constexpr uint32_t PT_DYNAMIC = 2;
@@ -108,7 +109,7 @@ static int cmp_load(const void *a, const void *b) {
     return 0;
 }
 
-static bool pack_elf(const char *path, uint64_t stack, uint8_t **out_buf, size_t *out_len) {
+static bool pack_elf(const char *path, uint64_t stack, uint16_t *bundle_machine, uint8_t **out_buf, size_t *out_len) {
     size_t len = 0;
     uint8_t *b = read_file_all(path, &len);
     if (!b) return false;
@@ -139,8 +140,15 @@ static bool pack_elf(const char *path, uint64_t stack, uint8_t **out_buf, size_t
         free(b);
         return false;
     }
-    if (e_machine != EM_AARCH64) {
-        fprintf(stderr, "vimage: %s: not aarch64\n", path);
+    if (e_machine != EM_AARCH64 && e_machine != EM_RISCV) {
+        fprintf(stderr, "vimage: %s: not aarch64 or riscv64\n", path);
+        free(b);
+        return false;
+    }
+    if (*bundle_machine == 0) {
+        *bundle_machine = e_machine;
+    } else if (*bundle_machine != e_machine) {
+        fprintf(stderr, "vimage: %s: mixed architectures in one bundle\n", path);
         free(b);
         return false;
     }
@@ -297,6 +305,7 @@ int main(int argc, char **argv) {
     uint8_t **bufs = calloc(n, sizeof(*bufs));
 
     bool ok = true;
+    uint16_t bundle_machine = 0;
     for (size_t i = 0; i < n; ++i) {
         const char *arg = argv[3 + i];
         const char *eq = strchr(arg, '=');
@@ -334,7 +343,7 @@ int main(int argc, char **argv) {
         }
 
         size_t ilen = 0;
-        if (!pack_elf(path, stack, &bufs[i], &ilen)) {
+        if (!pack_elf(path, stack, &bundle_machine, &bufs[i], &ilen)) {
             free(path);
             ok = false;
             break;

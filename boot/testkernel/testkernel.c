@@ -4,6 +4,7 @@
 #include "../../runtime/bootimage/bootimage.h"
 #include "../../runtime/handoff/handoff.h"
 
+#if defined(__aarch64__)
 static constexpr uintptr_t UART_ADDR = 0x0900'0000ULL;
 
 __asm__(
@@ -14,6 +15,19 @@ __asm__(
     "    bl kmain\n"
     "1:  wfe\n"
     "    b 1b\n");
+#elif defined(__riscv)
+static constexpr uintptr_t UART_ADDR = 0x1000'0000ULL;
+
+__asm__(
+    ".global _start\n"
+    "_start:\n"
+    "    ld sp, 96(a0)\n"
+    "    call kmain\n"
+    "1:  wfi\n"
+    "    j 1b\n");
+#else
+#error "unsupported architecture"
+#endif
 
 // Compiler-generated freestanding helpers.
 // The compiler emits calls to these, and nothing else declares them.
@@ -46,7 +60,12 @@ void *memmove(void *dst, const void *src, size_t n) {
 }
 
 static inline void uart_putc(uint8_t c) {
+#if defined(__aarch64__)
     *(volatile uint32_t *)UART_ADDR = (uint32_t)c;
+#elif defined(__riscv)
+    while ((*(volatile const uint8_t *)(UART_ADDR + 5) & 0x20u) == 0) {}
+    *(volatile uint8_t *)UART_ADDR = c;
+#endif
 }
 
 static void put(const char *s) {
@@ -74,6 +93,7 @@ static void field(const char *name, uint64_t v) {
 }
 
 [[noreturn]] static void power_off(uint64_t level) {
+#if defined(__aarch64__)
     register uint64_t x0 __asm__("x0") = 0x8400'0008ULL;
     if (level == 2) {
         __asm__ volatile("smc #0" ::"r"(x0));
@@ -81,6 +101,15 @@ static void field(const char *name, uint64_t v) {
         __asm__ volatile("hvc #0" ::"r"(x0));
     }
     while (true) __asm__ volatile("wfe");
+#elif defined(__riscv)
+    (void)level;
+    register uint64_t a0 __asm__("a0") = 0; // SHUTDOWN
+    register uint64_t a1 __asm__("a1") = 0; // NO_REASON
+    register uint64_t a6 __asm__("a6") = 0; // FID 0
+    register uint64_t a7 __asm__("a7") = 0x5352'5354ULL; // SBI SRST
+    __asm__ volatile("ecall" : "+r"(a0), "+r"(a1) : "r"(a6), "r"(a7) : "memory");
+    while (true) __asm__ volatile("wfi");
+#endif
 }
 
 [[noreturn]] static void fail(const char *why, uint64_t level) {
@@ -94,6 +123,8 @@ static volatile uint64_t DATA = 0x1234'5678'9abc'def0ULL;
 static volatile uint64_t ZEROS[8192];
 
 [[noreturn]] void kmain(const uint8_t *at) {
+    put("\r\nVALANCE-KERNEL");
+#if defined(__aarch64__)
     uint64_t el = 0, sctlr = 0, daif = 0;
     __asm__ volatile("mrs %0, CurrentEL" : "=r"(el));
     uint64_t level = (el >> 2) & 3u;
@@ -101,10 +132,16 @@ static volatile uint64_t ZEROS[8192];
     else __asm__ volatile("mrs %0, sctlr_el1" : "=r"(sctlr));
     __asm__ volatile("mrs %0, daif" : "=r"(daif));
 
-    put("\r\nVALANCE-KERNEL");
     if ((sctlr & 1u) != 0) fail("the MMU is on", level);
     if ((sctlr & 4u) != 0) fail("the data cache is on", level);
     if ((daif & 0x3c0u) != 0x3c0u) fail("interrupts aren't masked", level);
+#elif defined(__riscv)
+    uint64_t level = 1;
+    uint64_t satp = 0, sstatus = 0, sie = 0;
+    __asm__ volatile("csrr %0, satp\ncsrr %1, sstatus\ncsrr %2, sie" : "=r"(satp), "=r"(sstatus), "=r"(sie));
+    if (satp != 0) fail("the MMU is on", level);
+    if ((sstatus & 2u) != 0 || sie != 0) fail("interrupts aren't masked", level);
+#endif
     if (DATA != 0x1234'5678'9abc'def0ULL) fail("initial data is wrong", level);
     for (size_t i = 0; i < 8192; ++i) {
         if (ZEROS[i] != 0) fail("bss isn't zero", level);
@@ -117,7 +154,11 @@ static volatile uint64_t ZEROS[8192];
     if ((uint64_t)h.level != level) fail("the handoff has the wrong EL", level);
 
     uint64_t sp = 0;
+#if defined(__aarch64__)
     __asm__ volatile("mov %0, sp" : "=r"(sp));
+#elif defined(__riscv)
+    __asm__ volatile("mv %0, sp" : "=r"(sp));
+#endif
     bool stack_ok = false, kern_ok = false;
     uint64_t me = (uint64_t)(uintptr_t)&kmain;
     for (size_t i = 0; i < h.count; ++i) {
@@ -152,11 +193,13 @@ static volatile uint64_t ZEROS[8192];
     if (ho_parse(at, n, nullptr) != HO_OK) fail("free memory overlapped the handoff", level);
 
     uint64_t e2h = 0;
+#if defined(__aarch64__)
     if (level == 2) {
         uint64_t hcr = 0;
         __asm__ volatile("mrs %0, hcr_el2" : "=r"(hcr));
         e2h = (hcr >> 34) & 1u;
     }
+#endif
 
     field("el", level);
     field("e2h", e2h);
