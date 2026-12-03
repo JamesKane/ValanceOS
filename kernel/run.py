@@ -32,7 +32,7 @@ if ARCH == "aarch64":
         "--target=aarch64-none-elf -std=c23 -ffreestanding -fno-asynchronous-unwind-tables "
         "-fno-stack-protector -fno-pic -fno-pie -ffunction-sections -fdata-sections "
         "-mgeneral-regs-only -mstrict-align -fno-jump-tables -O2 "
-        "-Wall -Wextra -Werror -Wswitch-enum -DQK_SPOIL -I runtime/manifest"
+        "-Wall -Wextra -Werror -Wswitch-enum -DQK_SPOIL -DQK_QEMU_EXIT -I runtime/manifest"
     )
     ASM_FLAGS = "--target=aarch64-none-elf"
     PROBE_FLAGS = "--target=aarch64-none-elf -std=c23 -ffreestanding -fno-stack-protector -fno-pic -fno-pie -O1 -Wall -Wextra -Werror"
@@ -78,7 +78,7 @@ else:
     KERN_FLAGS = (
         "--target=riscv64-none-elf -march=rv64gc -mabi=lp64 -mcmodel=medany -std=c23 -ffreestanding "
         "-fno-asynchronous-unwind-tables -fno-stack-protector -fno-pic -fno-pie -ffunction-sections "
-        "-fdata-sections -fno-jump-tables -O2 -Wall -Wextra -Werror -Wswitch-enum -DQK_SPOIL -I runtime/manifest"
+        "-fdata-sections -fno-jump-tables -O2 -Wall -Wextra -Werror -Wswitch-enum -DQK_SPOIL -DQK_QEMU_EXIT -I runtime/manifest"
     )
     ASM_FLAGS = "--target=riscv64-none-elf -march=rv64gc -mabi=lp64"
     PROBE_FLAGS = "--target=riscv64-none-elf -march=rv64gc -mabi=lp64d -mcmodel=medany -std=c23 -ffreestanding -fno-stack-protector -fno-pic -fno-pie -O1 -Wall -Wextra -Werror"
@@ -135,14 +135,19 @@ os.makedirs(esp + "/EFI/BOOT"); os.makedirs(esp + "/valance")
 shutil.copy(LOADER, esp + "/EFI/BOOT/" + EFI_NAME)
 sh(f"build/vimage {CHIP} {esp}/valance/boot.img kernel={KERNEL}:65536 {' '.join(parts)}")
 
+# How a panicking test kernel ends QEMU on AArch64 (QK_QEMU_EXIT). Only the kernel can
+# use it: userspace=off leaves the call undefined at EL0.
+SEMIHOSTING = ["-semihosting-config", "enable=on,target=native,userspace=off"]
+
 wrong = 0
-def boot(name, cpu, el2):
-    global wrong
+# Runs QEMU on a boot disk. Returns what came out of the serial port, and QEMU's exit
+# status, or None if it had to be stopped.
+def qemu(name, disk, cpu, el2):
     out = f"{work}/{name}.serial"
     if ARCH == "aarch64":
         m = "virt,gic-version=3" + (",virtualization=on" if el2 else "")
-        c = ["qemu-system-aarch64", "-machine", m, "-cpu", cpu, "-m", "512M", "-bios", FIRMWARE, "-display", "none", "-monitor", "none", "-serial", f"file:{out}",
-             "-no-reboot", "-drive", f"if=none,id=d,format=raw,readonly=on,file=fat:{esp}", "-device", "virtio-blk-pci,drive=d", "-device", "virtio-rng-pci"]
+        c = ["qemu-system-aarch64", "-machine", m, "-cpu", cpu, "-m", "512M", *SEMIHOSTING, "-bios", FIRMWARE, "-display", "none", "-monitor", "none", "-serial", f"file:{out}",
+             "-no-reboot", "-drive", f"if=none,id=d,format=raw,readonly=on,file=fat:{disk}", "-device", "virtio-blk-pci,drive=d", "-device", "virtio-rng-pci"]
     else:
         vcopy = f"{work}/{name}.vars.qcow2"
         shutil.copy(VARS, vcopy)
@@ -150,14 +155,19 @@ def boot(name, cpu, el2):
              "-drive", f"if=pflash,format=qcow2,unit=0,readonly=on,file={FIRMWARE}",
              "-drive", f"if=pflash,format=qcow2,unit=1,file={vcopy}",
              "-display", "none", "-monitor", "none", "-serial", f"file:{out}",
-             "-no-reboot", "-drive", f"if=none,id=d,format=raw,readonly=on,file=fat:{esp}", "-device", "virtio-blk-pci,drive=d", "-device", "virtio-rng-pci"]
-    try: subprocess.run(c, timeout=90, capture_output=True)
-    except subprocess.TimeoutExpired: pass
-    text = open(out, errors="replace").read()
+             "-no-reboot", "-drive", f"if=none,id=d,format=raw,readonly=on,file=fat:{disk}", "-device", "virtio-blk-pci,drive=d", "-device", "virtio-rng-pci"]
+    try: status = subprocess.run(c, timeout=90, capture_output=True).returncode
+    except subprocess.TimeoutExpired: status = None
+    return open(out, errors="replace").read(), status
+
+def boot(name, cpu, el2):
+    global wrong
+    text, status = qemu(name, esp, cpu, el2)
     lines = [l.strip() for l in text.splitlines()]
     mine = [l for l in lines if l.startswith("QK-")]
     problems = []
     if not any(l.startswith("QK-BOOT") for l in mine): problems.append("no QK-BOOT")
+    if status != 0: problems.append(f"QEMU {'never stopped' if status is None else f'exited {status}'}, not 0")
     if any(l.startswith("QK-PANIC") for l in mine): problems.append([l for l in mine if "PANIC" in l][0])
     ended = {l.split()[1]: l for l in mine if l.startswith("QK-DOMAIN")}
     domains = [l for l in mine if l.startswith("QK-DOMAIN")]
@@ -204,15 +214,30 @@ def boot(name, cpu, el2):
 def refused():
     global wrong
     out = f"{work}/gicv2.serial"
-    c = ["qemu-system-aarch64", "-machine", "virt,gic-version=2", "-cpu", "cortex-a57", "-m", "512M", "-bios", FIRMWARE, "-display", "none", "-monitor", "none", "-serial", f"file:{out}",
+    c = ["qemu-system-aarch64", "-machine", "virt,gic-version=2", "-cpu", "cortex-a57", "-m", "512M", *SEMIHOSTING, "-bios", FIRMWARE, "-display", "none", "-monitor", "none", "-serial", f"file:{out}",
          "-no-reboot", "-drive", f"if=none,id=d,format=raw,readonly=on,file=fat:{esp}", "-device", "virtio-blk-pci,drive=d", "-device", "virtio-rng-pci"]
-    try: subprocess.run(c, timeout=60, capture_output=True)
-    except subprocess.TimeoutExpired: pass
+    try: status = subprocess.run(c, timeout=60, capture_output=True).returncode
+    except subprocess.TimeoutExpired: status = None
     text = open(out, errors="replace").read()
-    if "QK-PANIC no GICv3" in text: print("GICv2: ok, refused")
+    if "QK-PANIC no GICv3" in text and status == 3: print("GICv2: ok, refused")
     else:
         wrong += 1
-        print("GICv2: WRONG", *text.strip().splitlines()[-3:], sep="\n    ")
+        print(f"GICv2: WRONG, QEMU status {status}", *text.strip().splitlines()[-3:], sep="\n    ")
+
+# A kernel that panics has to say so to the host too, in QEMU's exit status. Only the
+# test build can (QK_QEMU_EXIT). One bundle makes it die before its own tables are on
+# and the other after: on rv64 the device it writes is at another address by then.
+def panics(name, bundle, why, cpu="max", el2=False):
+    global wrong
+    disk = f"{work}/{name}"
+    shutil.copytree(esp, disk)
+    sh(f"build/vimage {CHIP} {disk}/valance/boot.img kernel={KERNEL}:65536 {' '.join(bundle)}")
+    text, status = qemu(name, disk, cpu, el2)
+    if f"QK-PANIC {why}" in [l.strip() for l in text.splitlines()] and status == 3:
+        print(f"{name}: ok, panicked and QEMU exited 3")
+    else:
+        wrong += 1
+        print(f"{name}: WRONG, QEMU status {status}, wanted 3 and QK-PANIC {why}", *text.strip().splitlines()[-3:], sep="\n    ")
 
 if ARCH == "aarch64":
     first = boot("EL1", "max", False)
@@ -223,6 +248,13 @@ if ARCH == "aarch64":
 else:
     first = boot("S-mode", "", False)
     for l in first: print("   ", l[:100])
+panics("panic_before_paging", [p for p in parts if not p.startswith("hello=")], "the bundle lacks an image")
+too_big = [p.rsplit(":", 1)[0] + ":536870912" if p.startswith("hello=") else p for p in parts]
+panics("panic_after_paging", too_big, "a program won't load")
+if ARCH == "aarch64":
+    # The kernel is handed a different level, and powers off another way, from EL2.
+    panics("panic_at_EL2_with_VHE", too_big, "a program won't load", "max", True)
+    panics("panic_at_EL2_without_VHE", too_big, "a program won't load", "cortex-a57", True)
 shutil.rmtree(work)
 print("wrong:", wrong)
 sys.exit(wrong)

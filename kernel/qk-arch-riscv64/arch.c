@@ -20,6 +20,20 @@ static constexpr uint64_t SSTATUS_FS_INIT = 1ULL << 13;
 static constexpr uint64_t SSTATUS_UXL_MASK = 3ULL << 32;
 static constexpr uint64_t SIE_STIE = 1ULL << 5;
 
+#ifdef QK_QEMU_EXIT
+// Test builds only. QEMU's virt machine ends with a status of the writer's choosing
+// when its test finisher is written. The SBI shutdown didn't give one: measured with
+// QEMU 11.1.3 and edk2-riscv64 20261117, QEMU exited 0 after SYSTEM_FAILURE. No real
+// chip has the device, so it isn't in the machine description. It is mapped just
+// above the UART, because mapping it where it lies (below the UART) would pull the
+// domains' floor down with it.
+static constexpr uint64_t FINISHER_PA = 0x10'0000ULL;
+static constexpr uint64_t FINISHER_VA = UART + QK_PAGE;
+static constexpr uint32_t FINISHER_FAIL = 0x3333u;
+static constexpr uint32_t PANIC_STATUS = 3; // QEMU's own failures exit 1
+static uint64_t g_finisher = FINISHER_PA;   // FINISHER_VA once our tables are on
+#endif
+
 static constexpr size_t REG_SP = 2;
 static constexpr size_t REG_A0 = 10;
 static constexpr size_t REG_A1 = 11;
@@ -58,6 +72,9 @@ void qk_arch_putc(uint8_t c) {
     // NO_REASON (0), but say so first: after that the host sees a clean shutdown, and
     // the serial log is the only record that this was a panic.
     if (panic) {
+#ifdef QK_QEMU_EXIT
+        *(volatile uint32_t *)(uintptr_t)g_finisher = FINISHER_FAIL | (PANIC_STATUS << 16);
+#endif
         int64_t err = sbi_call(0x5352'5354ULL, 0, 0, 1ULL);
         qk_rt_put(err == -2 || err == -3 ? "QK-PANIC-SHUTDOWN: firmware refused the failure reason, shutting down without it\n"
                                          : "QK-PANIC-SHUTDOWN: failure shutdown returned, shutting down without a reason\n");
@@ -70,6 +87,11 @@ uint64_t qk_arch_map_devices(uint64_t kernel_root, const QkPhys *phys, QkFrames 
     if (qk_mmu_map(kernel_root, UART, UART, QK_ACCESS_DEVICE, phys, frames) != QK_MMU_OK) {
         qk_rt_die("can't build the kernel's map");
     }
+#ifdef QK_QEMU_EXIT
+    if (qk_mmu_map(kernel_root, FINISHER_VA, FINISHER_PA, QK_ACCESS_DEVICE, phys, frames) != QK_MMU_OK) {
+        qk_rt_die("can't map the test finisher");
+    }
+#endif
     return UART;
 }
 
@@ -83,6 +105,9 @@ void qk_arch_enable_mmu(uint64_t root) {
         "sfence.vma\n"
         "fence.i" ::"r"(stvec),
         "r"(satp) : "memory");
+#ifdef QK_QEMU_EXIT
+    g_finisher = FINISHER_VA;
+#endif
 }
 
 void qk_arch_switch_root(uint64_t root) {
