@@ -57,6 +57,7 @@ typedef struct {
     uint16_t server_dom;
     uint32_t senders;
     bool noticed_no_senders;
+    bool server_gone; // The server cap was closed or died with its holder: every call is refused.
     QkCallMsg active;
     QkCallMsg queue[QK_MAX_DOMAINS];
 } QkEndpointObj;
@@ -119,6 +120,7 @@ typedef struct {
     uint32_t thr_gift_slot[QK_MAX_DOMAINS];
     uint64_t thr_deadline[QK_MAX_DOMAINS];
     QkHandle thr_waitset[QK_MAX_DOMAINS];
+    bool swept[QK_MAX_DOMAINS]; // qk_ipc_domain_died has run for this dying domain.
 #ifdef QK_CHECK_FLAWS
     enum QkIpcFlaw flaw;
     bool has_limbo;
@@ -147,6 +149,10 @@ enum QkIpcErr qk_ipc_call_returned(QkIpc *ipc, uint16_t dom, bool *out_ok, uint6
 
 enum QkIpcErr qk_ipc_close_cap(QkIpc *ipc, uint16_t dom, uint32_t slot);
 void qk_ipc_domain_died(QkIpc *ipc, uint16_t dom);
+// One step of teardown, in the only order that keeps the books: each dying domain's
+// capabilities are closed while its table still holds them, and only then may
+// qk_domains_advance free the slot. Use this in place of qk_domains_advance.
+bool qk_ipc_reap(QkIpc *ipc, uint16_t *out_finished);
 
 enum QkIpcErr qk_ipc_watch(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint32_t src_slot, uint64_t key);
 enum QkIpcErr qk_ipc_unwatch(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint64_t key);

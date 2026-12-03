@@ -20,6 +20,13 @@ _start:
     mov x9, #0x33ff
     msr cptr_el2, x9
     msr vttbr_el2, xzr
+    msr hstr_el2, xzr
+    // What EL1 reads as MIDR and MPIDR comes from these, and reset leaves them unknown.
+    // The kernel finds its redistributor by MPIDR.
+    mrs x9, midr_el1
+    msr vpidr_el2, x9
+    mrs x9, mpidr_el1
+    msr vmpidr_el2, x9
     // EL1 can't reach the GIC's registers unless this says so.
     mrs x9, id_aa64pfr0_el1
     ubfx x9, x9, #24, #4

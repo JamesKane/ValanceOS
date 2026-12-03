@@ -226,7 +226,7 @@ static void report_domain(uint16_t d, End end) {
     if (s->reported) return;
     s->reported = true;
     put("QK-DOMAIN ");
-    put(s->name);
+    put(s->name ? s->name : "?");
     switch (end.kind) {
     case END_EXIT:
         field("exit", end.val);
@@ -283,9 +283,9 @@ static void wake_ready_ipc_domains(void) {
 
 static void drain_dying_domains(void) {
     uint16_t fin = UINT16_MAX;
-    while (qk_domains_advance(&g_doms, &fin)) {
+    // qk_ipc_reap closes a dying domain's capabilities before its table is wiped.
+    while (qk_ipc_reap(&g_ipc, &fin)) {
         if (fin != UINT16_MAX) {
-            qk_ipc_domain_died(&g_ipc, fin);
             qk_lease_domain_died(&g_leases, fin);
             while (qk_lease_advance(&g_leases, &LEASE_HAL)) {}
             if (!g_arch[fin].reported) {
@@ -589,6 +589,24 @@ static const ManInstance *find_instance(const char *name) {
     return nullptr;
 }
 
+// Wakes each domain whose wait has run out. Says whether any is still waiting on a
+// deadline, so the caller knows time alone can still make something runnable.
+static bool expire_waits(uint64_t now) {
+    bool sleepers = false;
+    for (size_t i = 0; i < g_doms.cap_domains; ++i) {
+        uint16_t d = (uint16_t)i;
+        if (g_doms.domains[d].life != QK_LIFE_ALIVE || g_ipc.thr[d] != QK_THR_PARKED) continue;
+        if (g_ipc.thr_deadline[d] == 0) continue;
+        if (now >= g_ipc.thr_deadline[d] && qk_ipc_wait_timeout(&g_ipc, d) == QK_IPC_OK) {
+            g_arch[d].frame[0] = QK_REFUSED;
+            (void)qk_queue_add(&g_queue, d);
+        } else {
+            sleepers = true;
+        }
+    }
+    return sleepers;
+}
+
 [[noreturn]] void kmain(const uint8_t *at) {
     size_t n = 0;
     if (ho_length_of(at, 16, &n) != HO_OK) die("no handoff");
@@ -663,6 +681,14 @@ static const ManInstance *find_instance(const char *name) {
 
     uint64_t low = UART < dist->base ? UART : dist->base;
     g_floor = low & ~(SPAN - 1);
+    // Domains live below the floor in tables of their own; above it they share the
+    // kernel's. Kernel memory below it would be shared with, and freed by, a domain.
+    for (size_t i = 0; i < h.count; ++i) {
+        HoRegion r = ho_region_at(&h, i);
+        if (r.kind != HO_KIND_RESERVED && r.kind != HO_KIND_RUNTIME && r.kind != HO_KIND_UNUSABLE && r.base < g_floor) {
+            die("kernel memory below the domains' floor");
+        }
+    }
 
     // Build domain hierarchy and budgets from MANIFEST.domains (parents first).
     if (MANIFEST.domains_len > QK_MAX_DOMAINS) die("more domains than slots");
@@ -672,12 +698,14 @@ static const ManInstance *find_instance(const char *name) {
     qk_queue_init(&g_queue, QK_MAX_DOMAINS);
 
     // Mint root supply leases from MANIFEST.supplies.
-    for (size_t s = 0; s < MANIFEST.supplies_len && s < QK_MAX_LEASES; ++s) {
+    if (MANIFEST.supplies_len > QK_MAX_LEASES) die("more supplies than leases");
+    for (size_t s = 0; s < MANIFEST.supplies_len; ++s) {
         const ManSupply *sup = &MANIFEST.supplies[s];
         uint8_t pars[QK_LEASE_PARENTS] = { QK_NO_LEASE, QK_NO_LEASE, QK_NO_LEASE, QK_NO_LEASE };
         for (size_t p = 0; p < sup->under_len && p < QK_LEASE_PARENTS; ++p) pars[p] = (uint8_t)sup->under[p];
-        uint16_t prov = (sup->by == MAN_NONE) ? QK_DOM_KERNEL : sup->by;
-        (void)qk_lease_mint(&g_leases, (uint8_t)s, prov, QK_DOM_KERNEL, pars);
+        // A supply nobody provides is a bundle: no provider will ever say it is done.
+        uint16_t prov = (sup->by == MAN_NONE) ? QK_DOM_NONE : sup->by;
+        if (qk_lease_mint(&g_leases, (uint8_t)s, prov, QK_DOM_KERNEL, pars) != QK_LE_OK) die("a supply lease won't mint");
     }
 
     for (size_t i = 0; i < MANIFEST.domains_len; ++i) {
@@ -690,6 +718,7 @@ static const ManInstance *find_instance(const char *name) {
             }
             slot_id = hcap.index;
         }
+        g_arch[slot_id].name = d->name;
         if (!d->image) continue;
         BiImage prog = {};
         if (!bi_bundle_find_cstr(&bundle, d->image, &prog)) die("an image went missing");
@@ -725,19 +754,22 @@ static const ManInstance *find_instance(const char *name) {
     for (size_t i = 0; i < MANIFEST.grants_len; ++i) {
         const ManGrant *g = &MANIFEST.grants[i];
         bool ok_grant = true;
+        QkCap cap = {};
         switch (g->what.kind) {
         case MAN_WHAT_OWN:
-            ok_grant = qk_domain_grant(&g_doms, g->domain, g->slot, (QkCap){
-                                                                        .kind = QK_CAP_OWN,
-                                                                        .flags = g->what.own.spawn ? QK_CAP_FLAG_SPAWN : 0,
-                                                                        .target = { g->domain, g_doms.domains[g->domain].generation },
-                                                                    });
+            cap = (QkCap){
+                .kind = QK_CAP_OWN,
+                .flags = g->what.own.spawn ? QK_CAP_FLAG_SPAWN : 0,
+                .target = { g->domain, g_doms.domains[g->domain].generation },
+            };
+            ok_grant = qk_domain_grant(&g_doms, g->domain, g->slot, cap);
             break;
         case MAN_WHAT_CHILD:
-            ok_grant = qk_domain_grant(&g_doms, g->domain, g->slot, (QkCap){
-                                                                        .kind = QK_CAP_CHILD,
-                                                                        .target = { g->what.child, g_doms.domains[g->what.child].generation },
-                                                                    });
+            cap = (QkCap){
+                .kind = QK_CAP_CHILD,
+                .target = { g->what.child, g_doms.domains[g->what.child].generation },
+            };
+            ok_grant = qk_domain_grant(&g_doms, g->domain, g->slot, cap);
             break;
         case MAN_WHAT_SERVER:
             ok_grant = qk_ipc_grant_server(&g_ipc, g->domain, g->slot, ep_handles[g->what.server]);
@@ -758,28 +790,13 @@ static const ManInstance *find_instance(const char *name) {
     }
 
     while (true) {
+        // A wait's deadline is kept whatever else is running.
+        bool sleepers = expire_waits(now_ticks());
         size_t idx = 0;
         if (!qk_queue_next(&g_queue, &idx)) {
-            // Check for parked WaitSet domains with deadlines (idle wait).
-            uint64_t tnow = now_ticks();
-            bool any_parked = false;
-            for (uint16_t d = 0; d < g_doms.cap_domains; ++d) {
-                if (g_doms.domains[d].life == QK_LIFE_ALIVE && g_ipc.thr[d] == QK_THR_PARKED) {
-                    if (g_ipc.thr_deadline[d] != 0 && tnow >= g_ipc.thr_deadline[d]) {
-                        qk_ipc_wait_timeout(&g_ipc, d);
-                        g_arch[d].frame[0] = QK_REFUSED;
-                        (void)qk_queue_add(&g_queue, d);
-                    } else if (g_ipc.thr_deadline[d] != 0) {
-                        any_parked = true;
-                    }
-                }
-            }
-            if (g_queue.len > 0) continue;
-            if (any_parked) {
-                __asm__ volatile("yield");
-                continue;
-            }
-            break;
+            if (!sleepers) break;
+            __asm__ volatile("yield");
+            continue;
         }
         uint16_t d = (uint16_t)idx;
         if (g_doms.domains[d].life != QK_LIFE_ALIVE) continue;
@@ -806,8 +823,13 @@ static const ManInstance *find_instance(const char *name) {
                 g_doms.domains[d].life = QK_LIFE_DYING;
                 drain_dying_domains();
             } else {
+                // Root is never freed, but what it held and served ends with it, and
+                // whoever was waiting on it must hear.
                 qk_ipc_domain_died(&g_ipc, d);
+                qk_lease_domain_died(&g_leases, d);
+                while (qk_lease_advance(&g_leases, &LEASE_HAL)) {}
                 reclaim_domain_space(d);
+                wake_ready_ipc_domains();
             }
         }
     }

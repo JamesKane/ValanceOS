@@ -65,7 +65,7 @@ static bool find_free_slot(const QkIpc *ipc, uint16_t d, uint32_t *out_slot) {
     return true;
 }
 
-static void ws_fire_member(QkIpc *ipc, QkWaitSetObj *ws, size_t m) {
+static void ws_fire_member(QkIpc *ipc, QkHandle ws_h, QkWaitSetObj *ws, size_t m) {
     QkWsMember *mem = &ws->members[m];
     if (mem->queued && !IFLAW(ipc, QK_IFLAW_NO_COALESCE)) return;
     mem->queued = true;
@@ -75,6 +75,7 @@ static void ws_fire_member(QkIpc *ipc, QkWaitSetObj *ws, size_t m) {
     uint16_t owner = ws->owner_dom;
     if (owner < ipc->doms->cap_domains &&
         ipc->thr[owner] == QK_THR_PARKED &&
+        qk_handle_eq(ipc->thr_waitset[owner], ws_h) &&
         !IFLAW(ipc, QK_IFLAW_NO_WAKE_ON_RAISE)) {
         ipc->thr[owner] = QK_THR_WOKEN;
     }
@@ -86,7 +87,7 @@ static void fire_source(QkIpc *ipc, enum QkWatchKind kind, QkHandle src) {
         QkWaitSetObj *ws = &ipc->objs[i].ws;
         for (size_t m = 0; m < QK_WS_MAX_MEMBERS; ++m) {
             if (ws->members[m].kind == kind && qk_handle_eq(ws->members[m].source, src)) {
-                ws_fire_member(ipc, ws, m);
+                ws_fire_member(ipc, (QkHandle){ .index = (uint16_t)i, .gen = ipc->objs[i].gen }, ws, m);
             }
         }
     }
@@ -171,7 +172,7 @@ enum QkIpcErr qk_ipc_call(QkIpc *ipc, uint16_t from, uint32_t ep_slot, uint64_t 
     QkCap epc = ipc->doms->domains[from].caps[ep_slot];
     if (epc.kind != QK_CAP_ENDPOINT_CLIENT) return QK_IPC_BAD_CAP;
     QkObject *epo = qk_obj_deref(ipc, epc.target);
-    if (!epo || epo->kind != QK_OBJ_ENDPOINT || !dom_alive(ipc, epo->ep.server_dom)) return QK_IPC_GONE;
+    if (!epo || epo->kind != QK_OBJ_ENDPOINT || epo->ep.server_gone || !dom_alive(ipc, epo->ep.server_dom)) return QK_IPC_GONE;
 
     bool has_gift = (gift_slot != QK_NO_GIFT);
     if (has_gift) {
@@ -306,6 +307,26 @@ static void fail_call(QkIpc *ipc, QkCallMsg m) {
     ipc->thr_gift_slot[to] = QK_NO_GIFT;
 }
 
+// The server cap is gone: nobody can ever answer. Everyone waiting hears so, and
+// later calls are refused.
+static void end_endpoint(QkIpc *ipc, QkHandle ep_h) {
+    QkObject *o = qk_obj_deref(ipc, ep_h);
+    if (!o || o->kind != QK_OBJ_ENDPOINT) return;
+    o->ep.server_gone = true;
+    if (o->ep.active.active) {
+        QkCallMsg m = o->ep.active;
+        o->ep.active.active = false;
+        fail_call(ipc, m);
+    }
+    for (size_t c = 0; c < ipc->doms->cap_domains; ++c) {
+        if (o->ep.queue[c].active) {
+            QkCallMsg m = o->ep.queue[c];
+            o->ep.queue[c].active = false;
+            fail_call(ipc, m);
+        }
+    }
+}
+
 enum QkIpcErr qk_ipc_reply(QkIpc *ipc, uint16_t srv, uint32_t ep_slot, uint64_t val, uint32_t gift_slot) {
     if (!dom_alive(ipc, srv)) return QK_IPC_DEAD;
     if (ep_slot >= ipc->cap_slots) return QK_IPC_BAD_CAP;
@@ -356,6 +377,7 @@ enum QkIpcErr qk_ipc_reply(QkIpc *ipc, uint16_t srv, uint32_t ep_slot, uint64_t 
 }
 
 enum QkIpcErr qk_ipc_drop_reply(QkIpc *ipc, uint16_t srv, uint32_t ep_slot) {
+    if (srv >= ipc->doms->cap_domains) return QK_IPC_DEAD;
     if (ep_slot >= ipc->cap_slots) return QK_IPC_BAD_CAP;
     QkCap epc = ipc->doms->domains[srv].caps[ep_slot];
     if (epc.kind != QK_CAP_ENDPOINT_SERVER) return QK_IPC_BAD_CAP;
@@ -369,6 +391,7 @@ enum QkIpcErr qk_ipc_drop_reply(QkIpc *ipc, uint16_t srv, uint32_t ep_slot) {
 }
 
 enum QkIpcErr qk_ipc_call_returned(QkIpc *ipc, uint16_t dom, bool *out_ok, uint64_t *out_val, uint32_t *out_gift_slot) {
+    if (dom >= ipc->doms->cap_domains) return QK_IPC_DEAD;
     if (ipc->thr[dom] != QK_THR_ANSWERED_OK && ipc->thr[dom] != QK_THR_ANSWERED_GONE) return QK_IPC_NOTHING;
     if (out_ok) *out_ok = (ipc->thr[dom] == QK_THR_ANSWERED_OK);
     if (out_val) *out_val = ipc->thr_val[dom];
@@ -385,6 +408,7 @@ enum QkIpcErr qk_ipc_close_cap(QkIpc *ipc, uint16_t dom, uint32_t slot) {
     if (c.in_flight) return QK_IPC_BUSY;
     ipc->doms->domains[dom].caps[slot] = (QkCap){};
     if (c.kind == QK_CAP_ENDPOINT_CLIENT) lose_sender(ipc, c.target);
+    if (c.kind == QK_CAP_ENDPOINT_SERVER) end_endpoint(ipc, c.target);
     return QK_IPC_OK;
 }
 
@@ -441,10 +465,27 @@ void qk_ipc_domain_died(QkIpc *ipc, uint16_t dom) {
                 lose_sender(ipc, c.target);
             }
         }
+        if (c.kind == QK_CAP_ENDPOINT_SERVER && !IFLAW(ipc, QK_IFLAW_DEATH_LEAVES_CALLERS)) {
+            end_endpoint(ipc, c.target);
+        }
     }
     ipc->doms->domains[dom].reserved_slots = 0;
     ipc->thr[dom] = QK_THR_IDLE;
     ipc->thr_waitset[dom] = QK_NIL;
+}
+
+bool qk_ipc_reap(QkIpc *ipc, uint16_t *out_finished) {
+    for (size_t d = 0; d < ipc->doms->cap_domains; ++d) {
+        if (ipc->doms->domains[d].life == QK_LIFE_DYING && !ipc->swept[d]) {
+            qk_ipc_domain_died(ipc, (uint16_t)d);
+            ipc->swept[d] = true;
+        }
+    }
+    uint16_t fin = UINT16_MAX;
+    bool more = qk_domains_advance(ipc->doms, &fin);
+    if (fin != UINT16_MAX) ipc->swept[fin] = false;
+    if (out_finished) *out_finished = fin;
+    return more;
 }
 
 enum QkIpcErr qk_ipc_watch(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint32_t src_slot, uint64_t key) {
@@ -483,6 +524,10 @@ enum QkIpcErr qk_ipc_watch(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint32_t 
         return QK_IPC_BAD_CAP;
     }
 
+    // A key names one member: unwatch and the ready queue both go by it.
+    for (size_t m = 0; m < QK_WS_MAX_MEMBERS; ++m) {
+        if (wso->ws.members[m].kind != QK_WATCH_NONE && wso->ws.members[m].key == key) return QK_IPC_BUSY;
+    }
     size_t slot = QK_WS_MAX_MEMBERS;
     for (size_t m = 0; m < QK_WS_MAX_MEMBERS; ++m) {
         if (wso->ws.members[m].kind == QK_WATCH_NONE) {
@@ -493,7 +538,7 @@ enum QkIpcErr qk_ipc_watch(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint32_t 
     if (slot == QK_WS_MAX_MEMBERS) return QK_IPC_BUSY;
     wso->ws.members[slot] = (QkWsMember){ .kind = wk, .source = sc.target, .key = key, .queued = false };
     if (already_happened && !IFLAW(ipc, QK_IFLAW_WATCH_MISSES_PAST)) {
-        ws_fire_member(ipc, &wso->ws, slot);
+        ws_fire_member(ipc, wsc.target, &wso->ws, slot);
     }
     return QK_IPC_OK;
 }
@@ -556,6 +601,7 @@ enum QkIpcErr qk_ipc_wait(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint64_t d
 
 enum QkIpcErr qk_ipc_wait_resume(QkIpc *ipc, uint16_t dom, bool *out_got, uint64_t *out_key) {
     if (out_got) *out_got = false;
+    if (dom >= ipc->doms->cap_domains) return QK_IPC_DEAD;
     if (ipc->thr[dom] != QK_THR_WOKEN) return QK_IPC_NOTHING;
     QkObject *wso = qk_obj_deref(ipc, ipc->thr_waitset[dom]);
     ipc->thr[dom] = QK_THR_IDLE;
@@ -567,6 +613,7 @@ enum QkIpcErr qk_ipc_wait_resume(QkIpc *ipc, uint16_t dom, bool *out_got, uint64
 }
 
 enum QkIpcErr qk_ipc_wait_timeout(QkIpc *ipc, uint16_t dom) {
+    if (dom >= ipc->doms->cap_domains) return QK_IPC_DEAD;
     if (ipc->thr[dom] != QK_THR_PARKED) return QK_IPC_NOTHING;
     ipc->thr[dom] = QK_THR_IDLE;
     ipc->thr_waitset[dom] = QK_NIL;

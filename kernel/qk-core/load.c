@@ -16,6 +16,8 @@ static enum QkLoadErr map_err(enum QkMmuErr e) {
 enum QkLoadErr qk_load(const BiImage *image, uint64_t root, uint64_t floor,
                        const QkPhys *phys, QkFrames *frames, QkStart *out_start) {
     uint64_t sp = floor;
+    // The stack and its guard page must fit under the floor, or the sums below wrap.
+    if (image->stack > floor || floor - image->stack < QK_PAGE) return QK_LOAD_OVER_KERNEL;
     uint64_t stack_base = sp - image->stack;
     for (size_t i = 0; i < image->count; ++i) {
         BiSegment s = bi_image_segment(image, i);
@@ -37,7 +39,10 @@ enum QkLoadErr qk_load(const BiImage *image, uint64_t root, uint64_t floor,
                 phys->put(phys->ctx, page, data + at, n);
             }
             enum QkMmuErr err = qk_mmu_map(root, va, page, access, phys, frames);
-            if (err != QK_MMU_OK) return map_err(err);
+            if (err != QK_MMU_OK) {
+                qk_frames_put(frames, phys, page);
+                return map_err(err);
+            }
         }
     }
     for (uint64_t va = stack_base; va < sp; va += QK_PAGE) {
@@ -45,7 +50,10 @@ enum QkLoadErr qk_load(const BiImage *image, uint64_t root, uint64_t floor,
         if (!qk_frames_take(frames, phys, &page)) return QK_LOAD_MAP_MEMORY;
         phys->zero(phys->ctx, page);
         enum QkMmuErr err = qk_mmu_map(root, va, page, QK_ACCESS_USER_RW, phys, frames);
-        if (err != QK_MMU_OK) return map_err(err);
+        if (err != QK_MMU_OK) {
+            qk_frames_put(frames, phys, page);
+            return map_err(err);
+        }
     }
     if (out_start) *out_start = (QkStart){ .pc = image->entry, .sp = sp };
     return QK_LOAD_OK;

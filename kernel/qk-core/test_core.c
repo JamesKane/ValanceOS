@@ -239,6 +239,15 @@ static void test_mmu_and_load(void) {
     CHECK(qk_mmu_new_root(&phys, &f, &uroot2) == QK_MMU_OK, "uroot2");
     CHECK(qk_load(&img, uroot2, FLOOR, &phys, &f, &st) == QK_LOAD_OVER_KERNEL, "guard rejected");
     free(ibuf);
+
+    // A stack bigger than everything under the floor must not wrap round to fit.
+    BiPart low = { FLOOR + 0x20'0000, 0x1000, BI_READ | BI_EXEC, z8, 8 };
+    CHECK(bi_write_image(FLOOR + 0x20'0000, FLOOR * 2, &low, 1, &ibuf, &ilen) == BI_OK, "write big stack");
+    CHECK(bi_image_parse(ibuf, ilen, &img) == BI_OK, "parse big stack");
+    uint64_t left = qk_frames_left(&f);
+    CHECK(qk_load(&img, uroot2, FLOOR, &phys, &f, &st) == QK_LOAD_OVER_KERNEL, "a stack over the floor is refused");
+    CHECK(qk_frames_left(&f) == left, "a refused load keeps no frames");
+    free(ibuf);
     ram_free(&r);
 }
 

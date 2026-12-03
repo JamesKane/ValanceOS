@@ -242,6 +242,99 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
         }
     }
 
+    // 7. Death by the real teardown path, as the kernel runs it: kill, then reap until
+    //    done. The dying client's cap must be uncounted before its table is wiped.
+    {
+        Env e = {};
+        env_init(&e, flaw);
+        qk_ipc_watch(&e.ipc, 1, 2, 1, 0x77);
+        qk_ipc_close_cap(&e.ipc, 0, 1);
+        e.doms.domains[2].life = QK_LIFE_DYING;
+        while (qk_ipc_reap(&e.ipc, nullptr)) {}
+        QkObject *epo = qk_obj_deref(&e.ipc, e.ep);
+        QkObject *wso = qk_obj_deref(&e.ipc, e.ws);
+        if (e.doms.domains[2].life != QK_LIFE_FREE || epo->ep.senders != 0 || wso->ws.ready_len != 1) {
+            *why = "DeathKeepsSenders (teardown path)";
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// Behaviours with no seeded flaw of their own yet. Each was a defect found in review.
+static bool test_fixed(const char **why) {
+    // Closing the server cap answers everyone waiting, and later calls are refused.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        uint16_t from = 0;
+        qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
+        qk_ipc_try_recv(&e.ipc, 1, 1, &from, nullptr, nullptr);
+        qk_ipc_call(&e.ipc, 2, 1, 2, QK_NO_GIFT);
+        if (qk_ipc_close_cap(&e.ipc, 1, 1) != QK_IPC_OK ||
+            e.ipc.thr[0] != QK_THR_ANSWERED_GONE || e.ipc.thr[2] != QK_THR_ANSWERED_GONE) {
+            *why = "closing the server cap left a caller waiting";
+            return false;
+        }
+        bool ok = true;
+        qk_ipc_call_returned(&e.ipc, 0, &ok, nullptr, nullptr);
+        if (ok || qk_ipc_call(&e.ipc, 0, 1, 3, QK_NO_GIFT) != QK_IPC_GONE) {
+            *why = "a call was accepted on an endpoint with no server";
+            return false;
+        }
+    }
+    // A server dying takes its endpoint with it, whoever later lives at its index.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        e.doms.domains[1].life = QK_LIFE_DYING;
+        while (qk_ipc_reap(&e.ipc, nullptr)) {}
+        QkHandle again = {};
+        if (qk_domains_create(&e.doms, 0, 1, &again) != QK_DOM_OK || again.index != 1 ||
+            qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT) != QK_IPC_GONE) {
+            *why = "a dead endpoint came back when its server's index was reused";
+            return false;
+        }
+    }
+    // One key, one member.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        qk_domain_grant(&e.doms, 1, 3, (QkCap){ .kind = QK_CAP_SIGNAL, .target = e.sig });
+        if (qk_ipc_watch(&e.ipc, 1, 2, 3, 5) != QK_IPC_OK || qk_ipc_watch(&e.ipc, 1, 2, 1, 5) != QK_IPC_BUSY) {
+            *why = "two members took one key";
+            return false;
+        }
+    }
+    // A waiter is woken only by the WaitSet it sleeps on.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        QkHandle other = {};
+        qk_ipc_new_waitset(&e.ipc, 1, &other);
+        qk_domain_close_cap(&e.doms, 1, 1, nullptr);
+        qk_domain_grant(&e.doms, 1, 1, (QkCap){ .kind = QK_CAP_WAITSET, .target = other });
+        qk_domain_grant(&e.doms, 1, 3, (QkCap){ .kind = QK_CAP_SIGNAL, .target = e.sig });
+        qk_ipc_watch(&e.ipc, 1, 1, 3, 9); // the other set watches the signal
+        bool got = true;
+        qk_ipc_wait(&e.ipc, 1, 2, 0, &got, nullptr); // and the server sleeps on the first
+        qk_ipc_raise(&e.ipc, 0, 2);
+        if (got || e.ipc.thr[1] != QK_THR_PARKED) {
+            *why = "a waiter was woken by a WaitSet it wasn't sleeping on";
+            return false;
+        }
+    }
+    // Domain numbers out of range are refused, not used as indices.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        if (qk_ipc_drop_reply(&e.ipc, 64, 1) != QK_IPC_DEAD || qk_ipc_call_returned(&e.ipc, 64, nullptr, nullptr, nullptr) != QK_IPC_DEAD ||
+            qk_ipc_wait_resume(&e.ipc, 64, nullptr, nullptr) != QK_IPC_DEAD || qk_ipc_wait_timeout(&e.ipc, 64) != QK_IPC_DEAD) {
+            *why = "an out-of-range domain was not refused";
+            return false;
+        }
+    }
     return true;
 }
 
@@ -249,6 +342,10 @@ int main(void) {
     const char *why = nullptr;
     if (!test_scenario(QK_IFLAW_NONE, &why)) {
         fprintf(stderr, "ipc checker FAIL on clean model: %s\n", why);
+        return 1;
+    }
+    if (!test_fixed(&why)) {
+        fprintf(stderr, "ipc checker FAIL: %s\n", why);
         return 1;
     }
     printf("ipc checker: clean model holds\n");
