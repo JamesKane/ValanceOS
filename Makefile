@@ -307,6 +307,8 @@ TESTS := $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/t
 # Everything that is compiled, and nothing that is run. `compdb` reads this dry.
 build-all: vimage machc loader loader-rv64 testkernel testkernel-rv64 qk qk-rv64 $(TESTS)
 
+# test_vcore asks for an impossible allocation to see it refused, so under ASan calloc
+# has to return null there instead of aborting. Options already in the environment win.
 test: all format-check $(TESTS)
 	./$(BUILD)/test/test_bootimage
 	./$(BUILD)/test/test_handoff
@@ -316,7 +318,7 @@ test: all format-check $(TESTS)
 	./$(BUILD)/test/test_domains
 	./$(BUILD)/test/test_ipc
 	./$(BUILD)/test/test_lease
-	./$(BUILD)/test/test_vcore
+	ASAN_OPTIONS="allocator_may_return_null=1:$$ASAN_OPTIONS" ./$(BUILD)/test/test_vcore
 	python3 -I tools/vimage/test_real_elf.py $(BUILD)/vimage
 	python3 -I tools/machc/test.py
 
