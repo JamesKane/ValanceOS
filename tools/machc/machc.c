@@ -1295,6 +1295,17 @@ static const Class *find_class(const Chip *c, const Class *global_classes, size_
 static StrVec check_chip(const Chip *c, const Class *classes, size_t nclasses) {
     StrVec errs = {};
 
+    // Known chips must match their ISA in runtime/manifest/chips.h.
+    for (size_t i = 0; i < VALANCE_CHIPS_LEN; ++i) {
+        if (c->name && strcmp(c->name, VALANCE_CHIPS[i].name) == 0) {
+            if (!c->isa || strcmp(c->isa, VALANCE_CHIPS[i].isa) != 0) {
+                sv_push(&errs, xasprintf("isa '%s' does not match chips.h ('%s')",
+                                         c->isa ? c->isa : "(none)", VALANCE_CHIPS[i].isa));
+            }
+            break;
+        }
+    }
+
     // Overlapping windows
     size_t nall = c->blocks_len;
     for (size_t i = 0; i < c->instances_len; ++i) {
@@ -2012,16 +2023,10 @@ int main(int argc, char **argv) {
     size_t bad = 0;
     for (size_t i = 0; i < VALANCE_CHIPS_LEN; ++i) {
         const char *name = VALANCE_CHIPS[i].name;
-        const char *want_isa = VALANCE_CHIPS[i].elf_machine == CHIP_ELF_RISCV64 ? "riscv64" : "aarch64";
         char *path = xasprintf("%s/%s.mach", dir, name);
         NodeVec nodes = load_file(path);
         free(path);
         Chip c = read_chip(&nodes, maps);
-        if (!c.isa || strcmp(c.isa, want_isa) != 0) {
-            fprintf(stderr, "%s: isa '%s' does not match chips.h ('%s')\n",
-                    name, c.isa ? c.isa : "(none)", want_isa);
-            ++bad;
-        }
         place(&c);
         StrVec errs = check_chip(&c, classes, nclasses);
         for (size_t j = 0; j < errs.len; ++j) fprintf(stderr, "%s: %s\n", name, errs.items[j]);

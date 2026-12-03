@@ -44,5 +44,11 @@ with tempfile.TemporaryDirectory() as t:
         if rc != 0:
             wrong += 1
             print(f"{f.stem}: rc={rc} {out[:120]!r}, wanted rc=0")
+    # Known chip whose isa disagrees with runtime/manifest/chips.h must be rejected.
+    bad_isa = (ROOT / "machine/virt.mach").read_text().replace("isa aarch64", "isa riscv64", 1)
+    rc, out = run(bad_isa)
+    if rc != 1 or "does not match chips.h" not in out:
+        wrong += 1
+        print(f"virt-bad-isa: rc={rc} {out[:120]!r}, wanted rc=1 and chips.h mismatch")
     print(f"{len(malformed)} malformed and {len(sound)} sound descriptions checked")
 sys.exit(wrong)

@@ -51,8 +51,10 @@ void qk_arch_putc(uint8_t c) {
 
 [[noreturn]] void qk_arch_power_off(uint32_t level, bool panic) {
     (void)level;
-    // SBI SRST: reset_type = 0 (SHUTDOWN), reset_reason = 1 (SYSTEM_FAILURE) or 0 (NO_REASON).
-    sbi_call(0x5352'5354ULL, 0, 0, panic ? 1ULL : 0ULL);
+    // SBI SRST: reset_type = 0 (SHUTDOWN). On panic, try SYSTEM_FAILURE (1) first,
+    // and fall back to NO_REASON (0) if firmware rejects the non-zero reason.
+    if (panic) sbi_call(0x5352'5354ULL, 0, 0, 1ULL);
+    sbi_call(0x5352'5354ULL, 0, 0, 0ULL);
     while (true) __asm__ volatile("wfi");
 }
 
