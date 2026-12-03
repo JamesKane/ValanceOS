@@ -72,10 +72,13 @@ static ManBad check_supplies(const Manifest *m) {
         for (size_t j = 0; j < x->through_len; ++j) {
             if ((size_t)x->through[j] >= m->instances_len) return bad_dangling("supply through", i);
         }
+    }
+    // Only now: the depth walk follows other supplies' links, so all must be in range.
+    for (size_t i = 0; i < m->supplies_len; ++i) {
         size_t depth = 0;
         ManBad err = supply_depth(m, i, 0, &depth);
         if (err.kind != MAN_OK) return err;
-        if (depth == 0 && x->by != MAN_NONE) return bad_idx(MAN_BAD_SUPPLY_NO_ROOT, i);
+        if (depth == 0 && m->supplies[i].by != MAN_NONE) return bad_idx(MAN_BAD_SUPPLY_NO_ROOT, i);
     }
     return ok();
 }

@@ -137,6 +137,9 @@ $(BUILD)/test/test_bootimage: runtime/bootimage/bootimage.c runtime/bootimage/sh
 $(BUILD)/test/test_handoff: runtime/handoff/handoff.c runtime/handoff/test_format.c | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
 
+$(BUILD)/test/test_manifest: runtime/manifest/manifest.c runtime/manifest/test_manifest.c | $(BUILD)/test
+	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+
 $(BUILD)/test/test_qk_core: kernel/qk-core/frames.c kernel/qk-core/mmu.c kernel/qk-core/load.c kernel/qk-core/sched.c kernel/qk-core/sys.c kernel/qk-core/domains.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c kernel/qk-core/test_core.c | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
 
@@ -152,7 +155,7 @@ $(BUILD)/test/test_lease: kernel/qk-core/lease.c kernel/qk-core/test_lease.c | $
 $(BUILD)/test/test_vcore: lib/vcore/wire.c lib/vcore/deposits.c lib/vcore/session.c lib/vcore/timers.c lib/vcore/test_vcore.c | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
 
-TESTS := $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/test_qk_core $(BUILD)/test/test_domains \
+TESTS := $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/test_manifest $(BUILD)/test/test_qk_core $(BUILD)/test/test_domains \
          $(BUILD)/test/test_ipc $(BUILD)/test/test_lease $(BUILD)/test/test_vcore
 
 # Everything that is compiled, and nothing that is run. `compdb` reads this dry.
@@ -161,6 +164,7 @@ build-all: vimage machc loader testkernel qk $(TESTS)
 test: all format-check $(TESTS)
 	./$(BUILD)/test/test_bootimage
 	./$(BUILD)/test/test_handoff
+	./$(BUILD)/test/test_manifest
 	./$(BUILD)/test/test_qk_core
 	./$(BUILD)/test/test_domains
 	./$(BUILD)/test/test_ipc
