@@ -224,6 +224,11 @@ static void test_mmu_and_load(void) {
     CHECK(bi_image_parse(ibuf, ilen, &img) == BI_OK, "parse reclaim");
     CHECK(qk_load(&img, clone_u, FLOOR, &phys, &f, &st) == QK_LOAD_OK, "load reclaim");
     CHECK(qk_frames_left(&f) < before_free, "pages consumed");
+    // A device window in the same address space is not the domain's to give back: its
+    // page must not come out of the allocator later as somebody's memory.
+    constexpr uint64_t WINDOW_PA = 0x0900'0000;
+    CHECK(qk_mmu_map(clone_u, 0x10'8000, WINDOW_PA, QK_ACCESS_USER_DEVICE, &phys, &f) == QK_MMU_OK, "map window");
+    CHECK(qk_mmu_user_readable(clone_u, 0x10'8000, &phys, nullptr), "a window is the domain's to use");
     qk_mmu_destroy_user(clone_u, FLOOR, &phys, &f);
     CHECK(qk_frames_left(&f) == before_free, "exact 100%% frame reclaim: got %llu want %llu",
           (unsigned long long)qk_frames_left(&f), (unsigned long long)before_free);

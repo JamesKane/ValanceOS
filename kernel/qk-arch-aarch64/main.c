@@ -187,7 +187,7 @@ static void hal_win_map(void *ctx, uint8_t w) {
     (void)ctx;
     WinMap *m = &g_win_maps[w];
     if (m->va != 0 && m->dom < g_doms.cap_domains && g_arch[m->dom].root != 0) {
-        (void)qk_mmu_map(g_arch[m->dom].root, m->va, m->pa, QK_ACCESS_DEVICE, &RAM, &g_frames);
+        (void)qk_mmu_map(g_arch[m->dom].root, m->va, m->pa, QK_ACCESS_USER_DEVICE, &RAM, &g_frames);
     }
 }
 static void hal_win_unmap(void *ctx, uint8_t w) {

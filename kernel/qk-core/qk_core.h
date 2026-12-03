@@ -52,6 +52,7 @@ enum QkAccess : uint8_t {
     QK_ACCESS_USER_RX,
     QK_ACCESS_USER_RO,
     QK_ACCESS_USER_RW,
+    QK_ACCESS_USER_DEVICE,
 };
 
 enum QkMmuErr : uint8_t {
@@ -66,6 +67,10 @@ uint64_t qk_mmu_entry(uint64_t pa, enum QkAccess a);
 enum QkMmuErr qk_mmu_new_root(const QkPhys *phys, QkFrames *frames, uint64_t *out_root);
 enum QkMmuErr qk_mmu_map(uint64_t root, uint64_t va, uint64_t pa, enum QkAccess a,
                          const QkPhys *phys, QkFrames *frames);
+// The same, for a page that belongs to this address space alone: qk_mmu_destroy_user
+// gives back owned pages, and only those. A device window or shared page is not owned.
+enum QkMmuErr qk_mmu_map_owned(uint64_t root, uint64_t va, uint64_t pa, enum QkAccess a,
+                               const QkPhys *phys, QkFrames *frames);
 bool qk_mmu_unmap(uint64_t root, uint64_t va, const QkPhys *phys, uint64_t *out_pa);
 enum QkMmuErr qk_mmu_clone_root(uint64_t src, const QkPhys *phys, QkFrames *frames, uint64_t *out_root);
 void qk_mmu_destroy_user(uint64_t root, uint64_t floor, const QkPhys *phys, QkFrames *frames);

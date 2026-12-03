@@ -12,6 +12,9 @@ static constexpr uint64_t INNER = 3ULL << 8;
 static constexpr uint64_t AF = 1ULL << 10;
 static constexpr uint64_t PXN = 1ULL << 53;
 static constexpr uint64_t UXN = 1ULL << 54;
+// Bits 55 to 58 of an entry are the kernel's own. This one marks a page that belongs to
+// its address space alone, and is given back when the address space is destroyed.
+static constexpr uint64_t OWNED = 1ULL << 55;
 static constexpr uint64_t ADDR = 0x0000'ffff'ffff'f000ULL;
 
 uint64_t qk_mmu_entry(uint64_t pa, enum QkAccess a) {
@@ -24,8 +27,10 @@ uint64_t qk_mmu_entry(uint64_t pa, enum QkAccess a) {
     case QK_ACCESS_USER_RX: flags = AP_EL0 | AP_RO | PXN; break;
     case QK_ACCESS_USER_RO: flags = AP_EL0 | AP_RO | UXN | PXN; break;
     case QK_ACCESS_USER_RW: flags = AP_EL0 | UXN | PXN; break;
+    case QK_ACCESS_USER_DEVICE: flags = ATTR_DEVICE | AP_EL0 | UXN | PXN; break;
     }
-    return pa | flags | VALID | PAGE_BIT | AF | (a == QK_ACCESS_DEVICE ? 0ULL : INNER);
+    bool device = (a == QK_ACCESS_DEVICE || a == QK_ACCESS_USER_DEVICE);
+    return pa | flags | VALID | PAGE_BIT | AF | (device ? 0ULL : INNER);
 }
 
 static inline size_t tbl_index(uint64_t va, unsigned level) {
@@ -40,8 +45,8 @@ enum QkMmuErr qk_mmu_new_root(const QkPhys *phys, QkFrames *frames, uint64_t *ou
     return QK_MMU_OK;
 }
 
-enum QkMmuErr qk_mmu_map(uint64_t root, uint64_t va, uint64_t pa, enum QkAccess a,
-                         const QkPhys *phys, QkFrames *frames) {
+static enum QkMmuErr map_page(uint64_t root, uint64_t va, uint64_t pa, enum QkAccess a, uint64_t extra,
+                              const QkPhys *phys, QkFrames *frames) {
     if ((va % QK_PAGE) != 0 || (pa % QK_PAGE) != 0) return QK_MMU_UNALIGNED;
     if ((va >> 48) != 0 || (pa & ~ADDR) != 0) return QK_MMU_OUT_OF_RANGE;
     uint64_t table = root;
@@ -60,8 +65,18 @@ enum QkMmuErr qk_mmu_map(uint64_t root, uint64_t va, uint64_t pa, enum QkAccess 
     }
     size_t i = tbl_index(va, 3);
     if ((phys->read(phys->ctx, table, i) & VALID) != 0) return QK_MMU_TAKEN;
-    phys->write(phys->ctx, table, i, qk_mmu_entry(pa, a));
+    phys->write(phys->ctx, table, i, qk_mmu_entry(pa, a) | extra);
     return QK_MMU_OK;
+}
+
+enum QkMmuErr qk_mmu_map(uint64_t root, uint64_t va, uint64_t pa, enum QkAccess a,
+                         const QkPhys *phys, QkFrames *frames) {
+    return map_page(root, va, pa, a, 0, phys, frames);
+}
+
+enum QkMmuErr qk_mmu_map_owned(uint64_t root, uint64_t va, uint64_t pa, enum QkAccess a,
+                               const QkPhys *phys, QkFrames *frames) {
+    return map_page(root, va, pa, a, OWNED, phys, frames);
 }
 
 bool qk_mmu_unmap(uint64_t root, uint64_t va, const QkPhys *phys, uint64_t *out_pa) {
@@ -124,7 +139,8 @@ void qk_mmu_destroy_user(uint64_t root, uint64_t floor, const QkPhys *phys, QkFr
                 uint64_t l3 = e2 & ADDR;
                 for (size_t i3 = 0; i3 < 512; ++i3) {
                     uint64_t e3 = phys->read(phys->ctx, l3, i3);
-                    if ((e3 & VALID) != 0) {
+                    // A device window or a shared page is mapped here and owned elsewhere.
+                    if ((e3 & VALID) != 0 && (e3 & OWNED) != 0) {
                         qk_frames_put(frames, phys, e3 & ADDR);
                     }
                 }
