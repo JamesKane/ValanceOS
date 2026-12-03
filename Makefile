@@ -44,7 +44,7 @@ machc: $(BUILD)/machc
 $(BUILD)/machc: tools/machc/machc.c | $(BUILD)
 	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
 
-$(BUILD)/gen/virt_manifest.c $(BUILD)/gen/virt_rv64_manifest.c: $(BUILD)/machc machine/virt.mach machine/virt_rv64.mach machine/classes.mach | $(BUILD)/gen
+$(BUILD)/gen/virt_manifest.c $(BUILD)/gen/virt_rv64_manifest.c &: $(BUILD)/machc machine/virt.mach machine/virt_rv64.mach machine/classes.mach | $(BUILD)/gen
 	./$(BUILD)/machc machine $(BUILD)/gen
 
 # ---- UEFI Loader (AArch64 PE/COFF) -----------------------------------------
@@ -122,6 +122,7 @@ $(BUILD)/boot/testkernel-rv64: $(TK_RV64_OBJS)
 QK_OBJS := \
 	$(BUILD)/kernel/entry.o \
 	$(BUILD)/kernel/arch.o \
+	$(BUILD)/kernel/decode.o \
 	$(BUILD)/kernel/mmu.o \
 	$(BUILD)/kernel/runtime.o \
 	$(BUILD)/kernel/frames.o \
@@ -140,6 +141,8 @@ QK_OBJS := \
 $(BUILD)/kernel/entry.o: kernel/qk-arch-aarch64/entry.S | $(BUILD)/kernel
 	$(CROSS_CC) --target=aarch64-none-elf -c $< -o $@
 $(BUILD)/kernel/arch.o: kernel/qk-arch-aarch64/arch.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/decode.o: kernel/qk-arch-aarch64/decode.c | $(BUILD)/kernel
 	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
 $(BUILD)/kernel/mmu.o: kernel/qk-arch-aarch64/mmu.c | $(BUILD)/kernel
 	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
@@ -179,6 +182,7 @@ $(BUILD)/kernel/qk: $(QK_OBJS)
 QK_RV64_OBJS := \
 	$(BUILD)/kernel/rv64_entry.o \
 	$(BUILD)/kernel/rv64_arch.o \
+	$(BUILD)/kernel/rv64_decode.o \
 	$(BUILD)/kernel/rv64_mmu.o \
 	$(BUILD)/kernel/rv64_runtime.o \
 	$(BUILD)/kernel/rv64_frames.o \
@@ -197,6 +201,8 @@ QK_RV64_OBJS := \
 $(BUILD)/kernel/rv64_entry.o: kernel/qk-arch-riscv64/entry.S | $(BUILD)/kernel
 	$(CROSS_CC) --target=riscv64-none-elf -march=rv64gc -mabi=lp64 -c $< -o $@
 $(BUILD)/kernel/rv64_arch.o: kernel/qk-arch-riscv64/arch.c | $(BUILD)/kernel
+	$(CROSS_CC) $(RV64_KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/rv64_decode.o: kernel/qk-arch-riscv64/decode.c | $(BUILD)/kernel
 	$(CROSS_CC) $(RV64_KERN_CFLAGS) -c $< -o $@
 $(BUILD)/kernel/rv64_mmu.o: kernel/qk-arch-riscv64/mmu.c | $(BUILD)/kernel
 	$(CROSS_CC) $(RV64_KERN_CFLAGS) -c $< -o $@
@@ -242,10 +248,10 @@ $(BUILD)/test/test_handoff: runtime/handoff/handoff.c runtime/handoff/test_forma
 $(BUILD)/test/test_manifest: runtime/manifest/manifest.c runtime/manifest/test_manifest.c | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
 
-$(BUILD)/test/test_qk_core_aarch64: kernel/qk-core/frames.c kernel/qk-arch-aarch64/mmu.c kernel/qk-core/load.c kernel/qk-core/sched.c kernel/qk-core/sys.c kernel/qk-core/domains.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c kernel/qk-core/test_core.c | $(BUILD)/test
+$(BUILD)/test/test_qk_core_aarch64: kernel/qk-core/frames.c kernel/qk-arch-aarch64/mmu.c kernel/qk-arch-aarch64/decode.c kernel/qk-core/load.c kernel/qk-core/sched.c kernel/qk-core/sys.c kernel/qk-core/domains.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c kernel/qk-core/test_core.c | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) -DQK_MMU_AARCH64 $^ -o $@
 
-$(BUILD)/test/test_qk_core_rv64: kernel/qk-core/frames.c kernel/qk-arch-riscv64/mmu.c kernel/qk-core/load.c kernel/qk-core/sched.c kernel/qk-core/sys.c kernel/qk-core/domains.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c kernel/qk-core/test_core.c | $(BUILD)/test
+$(BUILD)/test/test_qk_core_rv64: kernel/qk-core/frames.c kernel/qk-arch-riscv64/mmu.c kernel/qk-arch-riscv64/decode.c kernel/qk-core/load.c kernel/qk-core/sched.c kernel/qk-core/sys.c kernel/qk-core/domains.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c kernel/qk-core/test_core.c | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) -DQK_MMU_RISCV64 $^ -o $@
 
 $(BUILD)/test/test_domains: kernel/qk-core/domains.c kernel/qk-core/test_domains.c | $(BUILD)/test

@@ -358,6 +358,36 @@ static void test_sched_and_sys(void) {
     CHECK(qk_sys_decode(QK_SYS_KILL, 2, 0, 0).kind == QK_CALL_KILL, "kill");
     CHECK(qk_sys_decode(QK_SYS_CLOSE, 1, 0, 0).kind == QK_CALL_CLOSE, "close");
     CHECK(qk_sys_decode(1000, 0, 0, 0).kind == QK_CALL_UNKNOWN, "unknown");
+
+#if defined(QK_MMU_RISCV64)
+    CHECK(qk_arch_classify_trap(8) == QK_TRAP_CALL, "rv64 ecall");
+    CHECK(qk_arch_classify_trap(12) == QK_TRAP_INSTRUCTION, "rv64 inst page fault");
+    CHECK(qk_arch_classify_trap(1) == QK_TRAP_INSTRUCTION, "rv64 inst access fault");
+    CHECK(qk_arch_classify_trap(13) == QK_TRAP_DATA, "rv64 load page fault");
+    CHECK(qk_arch_classify_trap(15) == QK_TRAP_DATA, "rv64 store page fault");
+    CHECK(qk_arch_classify_trap(5) == QK_TRAP_DATA, "rv64 load access fault");
+    CHECK(qk_arch_classify_trap(7) == QK_TRAP_DATA, "rv64 store access fault");
+    CHECK(qk_arch_classify_trap(2) == QK_TRAP_ILLEGAL, "rv64 illegal");
+    CHECK(qk_arch_classify_trap(0) == QK_TRAP_PC, "rv64 pc misaligned");
+    CHECK(qk_arch_classify_trap(3) == QK_TRAP_OTHER, "rv64 breakpoint other");
+    CHECK(qk_arch_classify_trap((1ULL << 63) | 5) == QK_TRAP_OTHER, "rv64 irq not sync trap");
+    CHECK(qk_arch_classify_irq((1ULL << 63) | 5) == QK_IRQ_TIMER, "rv64 supervisor timer");
+    CHECK(qk_arch_classify_irq((1ULL << 63) | 9) == QK_IRQ_OTHER, "rv64 external irq");
+    CHECK(qk_arch_classify_irq(5) == QK_IRQ_OTHER, "rv64 sync not irq");
+#else
+    CHECK(qk_arch_classify_trap(0x15ULL << 26) == QK_TRAP_CALL, "aa64 svc");
+    CHECK(qk_arch_classify_trap(0x20ULL << 26) == QK_TRAP_INSTRUCTION, "aa64 inst abort");
+    CHECK(qk_arch_classify_trap(0x24ULL << 26) == QK_TRAP_DATA, "aa64 data abort");
+    CHECK(qk_arch_classify_trap(0x22ULL << 26) == QK_TRAP_PC, "aa64 pc align");
+    CHECK(qk_arch_classify_trap(0x26ULL << 26) == QK_TRAP_SP, "aa64 sp align");
+    CHECK(qk_arch_classify_trap(0x00ULL << 26) == QK_TRAP_ILLEGAL, "aa64 unknown");
+    CHECK(qk_arch_classify_trap(0x18ULL << 26) == QK_TRAP_ILLEGAL, "aa64 msr trap");
+    CHECK(qk_arch_classify_trap(0x01ULL << 26) == QK_TRAP_OTHER, "aa64 wfi other");
+    CHECK(qk_arch_classify_irq(27) == QK_IRQ_TIMER, "aa64 vtimer");
+    CHECK(qk_arch_classify_irq(1020) == QK_IRQ_SPURIOUS, "aa64 spurious 1020");
+    CHECK(qk_arch_classify_irq(1023) == QK_IRQ_SPURIOUS, "aa64 spurious 1023");
+    CHECK(qk_arch_classify_irq(33) == QK_IRQ_OTHER, "aa64 other irq");
+#endif
 }
 
 int main(void) {

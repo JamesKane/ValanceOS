@@ -109,6 +109,16 @@ static int cmp_load(const void *a, const void *b) {
     return 0;
 }
 
+static uint16_t chip_expected_machine(const char *chip) {
+    if (strcmp(chip, "sky1") == 0 || strcmp(chip, "q8b") == 0 || strcmp(chip, "virt") == 0) {
+        return EM_AARCH64;
+    }
+    if (strcmp(chip, "k3") == 0 || strcmp(chip, "virt_rv64") == 0) {
+        return EM_RISCV;
+    }
+    return 0;
+}
+
 static bool pack_elf(const char *path, uint64_t stack, uint16_t *bundle_machine, uint8_t **out_buf, size_t *out_len) {
     size_t len = 0;
     uint8_t *b = read_file_all(path, &len);
@@ -148,7 +158,7 @@ static bool pack_elf(const char *path, uint64_t stack, uint16_t *bundle_machine,
     if (*bundle_machine == 0) {
         *bundle_machine = e_machine;
     } else if (*bundle_machine != e_machine) {
-        fprintf(stderr, "vimage: %s: mixed architectures in one bundle\n", path);
+        fprintf(stderr, "vimage: %s: architecture does not match chip or bundle\n", path);
         free(b);
         return false;
     }
@@ -305,7 +315,7 @@ int main(int argc, char **argv) {
     uint8_t **bufs = calloc(n, sizeof(*bufs));
 
     bool ok = true;
-    uint16_t bundle_machine = 0;
+    uint16_t bundle_machine = chip_expected_machine(chip);
     for (size_t i = 0; i < n; ++i) {
         const char *arg = argv[3 + i];
         const char *eq = strchr(arg, '=');

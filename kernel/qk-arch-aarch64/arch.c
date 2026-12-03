@@ -201,7 +201,11 @@ void qk_arch_ctx_init(QkUserCtx *ctx, uint64_t pc, uint64_t sp) {
     ctx->words[PSTATE] = 0;
 }
 
-void qk_arch_ctx_set_ret(QkUserCtx *ctx, uint64_t r0, uint64_t r1) {
+void qk_arch_ctx_set_ret1(QkUserCtx *ctx, uint64_t r0) {
+    ctx->words[0] = r0;
+}
+
+void qk_arch_ctx_set_ret2(QkUserCtx *ctx, uint64_t r0, uint64_t r1) {
     ctx->words[0] = r0;
     ctx->words[1] = r1;
 }
@@ -215,17 +219,14 @@ void qk_arch_run_user(QkUserCtx *ctx) {
 uint64_t el0_trap(void) {
     uint64_t esr = 0, far = 0;
     __asm__ volatile("mrs %0, esr_el1\nmrs %1, far_el1" : "=r"(esr), "=r"(far));
-    uint8_t ec = (uint8_t)((esr >> 26) & 0x3fu);
-    switch (ec) {
-    case 0x15: break;
-    case 0x20: qk_rt_on_fault("instruction", far); return 0;
-    case 0x24: qk_rt_on_fault("data", far); return 0;
-    case 0x22: qk_rt_on_fault("pc", far); return 0;
-    case 0x26: qk_rt_on_fault("sp", far); return 0;
-    case 0x00:
-    case 0x0e:
-    case 0x18: qk_rt_on_fault("illegal", far); return 0;
-    default: qk_rt_on_fault("other", esr); return 0;
+    switch (qk_arch_classify_trap(esr)) {
+    case QK_TRAP_CALL: break;
+    case QK_TRAP_INSTRUCTION: qk_rt_on_fault("instruction", far); return 0;
+    case QK_TRAP_DATA: qk_rt_on_fault("data", far); return 0;
+    case QK_TRAP_PC: qk_rt_on_fault("pc", far); return 0;
+    case QK_TRAP_SP: qk_rt_on_fault("sp", far); return 0;
+    case QK_TRAP_ILLEGAL: qk_rt_on_fault("illegal", far); return 0;
+    case QK_TRAP_OTHER: qk_rt_on_fault("other", esr); return 0;
     }
 
     uint64_t r0 = FRAME[0], r1 = FRAME[1], r2 = FRAME[2];
@@ -239,14 +240,17 @@ uint64_t el0_trap(void) {
 uint64_t el0_irq(void) {
     uint64_t id = 0;
     __asm__ volatile("mrs %0, icc_iar1_el1" : "=r"(id));
-    uint32_t irq = (uint32_t)id;
-    if (irq >= 1020 && irq <= 1023) return 1;
-    if (irq == TIMER_LINE) {
+    switch (qk_arch_classify_irq(id)) {
+    case QK_IRQ_SPURIOUS:
+        return 1;
+    case QK_IRQ_TIMER:
         __asm__ volatile("msr cntv_ctl_el0, xzr\nisb\nmsr icc_eoir1_el1, %0" ::"r"(id));
         qk_rt_on_timer();
         return 0;
+    case QK_IRQ_OTHER:
+        qk_rt_die("an interrupt nothing asked for");
     }
-    qk_rt_die("an interrupt nothing asked for");
+    return 0;
 }
 
 [[noreturn]] void kernel_trap(uint64_t vector) {
@@ -258,5 +262,5 @@ uint64_t el0_irq(void) {
     qk_rt_field("far", far);
     qk_rt_field("elr", elr);
     qk_rt_put("\r\n");
-    qk_arch_power_off(1);
+    qk_arch_power_off(qk_rt_level());
 }

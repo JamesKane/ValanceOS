@@ -38,13 +38,15 @@ void qk_arch_stop_timer(void);
 void qk_arch_idle_hint(void);
 
 void qk_arch_ctx_init(QkUserCtx *ctx, uint64_t pc, uint64_t sp);
-void qk_arch_ctx_set_ret(QkUserCtx *ctx, uint64_t r0, uint64_t r1);
+void qk_arch_ctx_set_ret1(QkUserCtx *ctx, uint64_t r0);
+void qk_arch_ctx_set_ret2(QkUserCtx *ctx, uint64_t r0, uint64_t r1);
 void qk_arch_run_user(QkUserCtx *ctx);
 
 // ---- Callbacks implemented by kernel/qk-core/runtime.c ---------------------
 
 [[noreturn]] void qk_rt_kmain(const uint8_t *handoff_at);
 [[noreturn]] void qk_rt_die(const char *why);
+uint32_t qk_rt_level(void);
 void qk_rt_put(const char *s);
 void qk_rt_field(const char *name, uint64_t v);
 

@@ -15,8 +15,12 @@ void *memset(void *dst, int c, size_t n);
 static constexpr uint64_t UART = 0x1000'0000ULL;
 static constexpr uint64_t TIMEBASE_HZ = 10'000'000ULL;
 static constexpr uint64_t SATP_SV39 = 8ULL << 60;
+static constexpr uint64_t SSTATUS_SIE = 1ULL << 1;
 static constexpr uint64_t SSTATUS_SPIE = 1ULL << 5;
+static constexpr uint64_t SSTATUS_SPP = 1ULL << 8;
+static constexpr uint64_t SSTATUS_FS_MASK = 3ULL << 13;
 static constexpr uint64_t SSTATUS_FS_INIT = 1ULL << 13;
+static constexpr uint64_t SSTATUS_SUM = 1ULL << 18;
 static constexpr uint64_t SIE_STIE = 1ULL << 5;
 
 static constexpr size_t REG_SP = 2;
@@ -119,12 +123,21 @@ void qk_arch_idle_hint(void) {
 
 void qk_arch_ctx_init(QkUserCtx *ctx, uint64_t pc, uint64_t sp) {
     memset(ctx, 0, sizeof(*ctx));
+    uint64_t sstatus = 0;
+    __asm__ volatile("csrr %0, sstatus" : "=r"(sstatus));
+    // Preserve UXL and other architectural fields; clear SPP, SIE, SUM, FS, then set SPIE + FS=Initial.
+    sstatus &= ~(SSTATUS_SIE | SSTATUS_SPP | SSTATUS_SUM | SSTATUS_FS_MASK);
+    sstatus |= SSTATUS_SPIE | SSTATUS_FS_INIT;
     ctx->words[REG_SP] = sp;
     ctx->words[REG_SEPC] = pc;
-    ctx->words[REG_SSTATUS] = SSTATUS_SPIE | SSTATUS_FS_INIT;
+    ctx->words[REG_SSTATUS] = sstatus;
 }
 
-void qk_arch_ctx_set_ret(QkUserCtx *ctx, uint64_t r0, uint64_t r1) {
+void qk_arch_ctx_set_ret1(QkUserCtx *ctx, uint64_t r0) {
+    ctx->words[REG_A0] = r0;
+}
+
+void qk_arch_ctx_set_ret2(QkUserCtx *ctx, uint64_t r0, uint64_t r1) {
     ctx->words[REG_A0] = r0;
     ctx->words[REG_A1] = r1;
 }
@@ -140,18 +153,20 @@ uint64_t rv_user_trap(void) {
     __asm__ volatile("csrr %0, scause\ncsrr %1, stval" : "=r"(scause), "=r"(stval));
 
     if ((scause >> 63) != 0) {
-        uint64_t code = scause & ~(1ULL << 63);
-        if (code == 5) {
-            // Supervisor timer interrupt.
+        switch (qk_arch_classify_irq(scause)) {
+        case QK_IRQ_TIMER:
             qk_arch_stop_timer();
             qk_rt_on_timer();
             return 0;
+        case QK_IRQ_SPURIOUS:
+            return 1;
+        case QK_IRQ_OTHER:
+            qk_rt_die("an interrupt nothing asked for");
         }
-        qk_rt_die("an interrupt nothing asked for");
     }
 
-    switch (scause) {
-    case 8: { // ECALL from U-mode
+    switch (qk_arch_classify_trap(scause)) {
+    case QK_TRAP_CALL: {
         FRAME[REG_SEPC] += 4;
         uint64_t r0 = FRAME[REG_A0], r1 = FRAME[REG_A1], r2 = FRAME[REG_A2];
         bool resume = qk_rt_on_syscall(FRAME[REG_A7], FRAME[REG_A0], FRAME[REG_A1], FRAME[REG_A2], &r0, &r1, &r2);
@@ -160,26 +175,14 @@ uint64_t rv_user_trap(void) {
         FRAME[REG_A2] = r2;
         return resume ? 1u : 0u;
     }
-    case 1:
-    case 12:
-        qk_rt_on_fault("instruction", stval);
-        return 0;
-    case 5:
-    case 7:
-    case 13:
-    case 15:
-        qk_rt_on_fault("data", stval);
-        return 0;
-    case 2:
-        qk_rt_on_fault("illegal", stval);
-        return 0;
-    case 0:
-        qk_rt_on_fault("pc", stval);
-        return 0;
-    default:
-        qk_rt_on_fault("other", scause);
-        return 0;
+    case QK_TRAP_INSTRUCTION: qk_rt_on_fault("instruction", stval); return 0;
+    case QK_TRAP_DATA: qk_rt_on_fault("data", stval); return 0;
+    case QK_TRAP_PC: qk_rt_on_fault("pc", stval); return 0;
+    case QK_TRAP_SP: qk_rt_on_fault("sp", stval); return 0;
+    case QK_TRAP_ILLEGAL: qk_rt_on_fault("illegal", stval); return 0;
+    case QK_TRAP_OTHER: qk_rt_on_fault("other", scause); return 0;
     }
+    return 0;
 }
 
 [[noreturn]] void rv_kernel_trap(void) {

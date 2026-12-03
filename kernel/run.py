@@ -43,6 +43,7 @@ if ARCH == "aarch64":
     KERN_SRCS = [
         "kernel/qk-arch-aarch64/entry.S",
         "kernel/qk-arch-aarch64/arch.c",
+        "kernel/qk-arch-aarch64/decode.c",
         "kernel/qk-arch-aarch64/mmu.c",
         "kernel/qk-core/runtime.c",
         "kernel/qk-core/frames.c",
@@ -88,6 +89,7 @@ else:
     KERN_SRCS = [
         "kernel/qk-arch-riscv64/entry.S",
         "kernel/qk-arch-riscv64/arch.c",
+        "kernel/qk-arch-riscv64/decode.c",
         "kernel/qk-arch-riscv64/mmu.c",
         "kernel/qk-core/runtime.c",
         "kernel/qk-core/frames.c",

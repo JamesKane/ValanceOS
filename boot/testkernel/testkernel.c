@@ -172,7 +172,11 @@ static volatile uint64_t ZEROS[8192];
     const uint8_t *image = (const uint8_t *)(uintptr_t)h.bundle;
     BiBundle b = {};
     if (bi_bundle_parse(image, (size_t)h.bundle_len, &b) != BI_OK) fail("the bundle didn't survive", level);
+#if defined(__aarch64__)
     if (bi_bundle_for_chip_cstr(&b, "virt") != BI_OK) fail("the wrong chip", level);
+#elif defined(__riscv)
+    if (bi_bundle_for_chip_cstr(&b, "virt_rv64") != BI_OK) fail("the wrong chip", level);
+#endif
     if (!bi_bundle_find_cstr(&b, "kernel", nullptr)) fail("no kernel in the bundle", level);
 
     uint64_t free_bytes = 0, regions = 0, runtime = 0;

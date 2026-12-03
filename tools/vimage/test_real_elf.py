@@ -106,7 +106,13 @@ with tempfile.TemporaryDirectory() as td:
     l_rv = run_vimage("--list", str(rv_out))
     assert l_rv.returncode == 0 and "chip k3, 1 images" in l_rv.stdout, l_rv.stdout
 
-    mix = run_vimage("virt", str(d / "mix.img"), f"a={elf}", f"b={rv_elf}")
-    assert mix.returncode != 0 and "mixed architectures" in mix.stderr, mix.stderr
+    mix = run_vimage("custom", str(d / "mix.img"), f"a={elf}", f"b={rv_elf}")
+    assert mix.returncode != 0 and "architecture does not match" in mix.stderr, mix.stderr
+
+    wrong_chip1 = run_vimage("virt", str(d / "bad1.img"), f"k={rv_elf}")
+    assert wrong_chip1.returncode != 0 and "architecture does not match" in wrong_chip1.stderr, wrong_chip1.stderr
+
+    wrong_chip2 = run_vimage("virt_rv64", str(d / "bad2.img"), f"k={elf}")
+    assert wrong_chip2.returncode != 0 and "architecture does not match" in wrong_chip2.stderr, wrong_chip2.stderr
 
 print("vimage: all real_elf tests passed")

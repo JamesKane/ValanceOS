@@ -282,4 +282,23 @@ typedef struct {
     uint64_t c;
 } QkCall;
 
+enum QkTrapKind : uint8_t {
+    QK_TRAP_CALL = 0,
+    QK_TRAP_INSTRUCTION,
+    QK_TRAP_DATA,
+    QK_TRAP_PC,
+    QK_TRAP_SP,
+    QK_TRAP_ILLEGAL,
+    QK_TRAP_OTHER,
+};
+
+enum QkIrqKind : uint8_t {
+    QK_IRQ_TIMER = 0,
+    QK_IRQ_SPURIOUS,
+    QK_IRQ_OTHER,
+};
+
 QkCall qk_sys_decode(uint64_t number, uint64_t a, uint64_t b, uint64_t c);
+// Pure per-ISA trap/IRQ decoders (implemented in kernel/qk-arch-<isa>/decode.c).
+enum QkTrapKind qk_arch_classify_trap(uint64_t cause);
+enum QkIrqKind qk_arch_classify_irq(uint64_t cause);

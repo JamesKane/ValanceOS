@@ -111,6 +111,10 @@ void qk_rt_field(const char *name, uint64_t v) {
     hex(v);
 }
 
+uint32_t qk_rt_level(void) {
+    return g_level;
+}
+
 [[noreturn]] void qk_rt_die(const char *why) {
     qk_rt_put("\r\nQK-PANIC ");
     qk_rt_put(why);
@@ -231,14 +235,14 @@ static void wake_ready_ipc_domains(void) {
             uint64_t val = 0;
             uint32_t gslot = QK_NO_GIFT;
             if (qk_ipc_call_returned(&g_ipc, d, &ok, &val, &gslot) == QK_IPC_OK) {
-                qk_arch_ctx_set_ret(&g_rt[d].ctx, ok ? val : QK_REFUSED, (uint64_t)gslot);
+                qk_arch_ctx_set_ret2(&g_rt[d].ctx, ok ? val : QK_REFUSED, (uint64_t)gslot);
                 (void)qk_queue_add(&g_queue, d);
             }
         } else if (g_ipc.thr[d] == QK_THR_WOKEN) {
             bool got = false;
             uint64_t key = 0;
             if (qk_ipc_wait_resume(&g_ipc, d, &got, &key) == QK_IPC_OK) {
-                qk_arch_ctx_set_ret(&g_rt[d].ctx, got ? key : QK_REFUSED, 0);
+                qk_arch_ctx_set_ret1(&g_rt[d].ctx, got ? key : QK_REFUSED);
                 (void)qk_queue_add(&g_queue, d);
             }
         }
@@ -427,7 +431,7 @@ static bool expire_waits(uint64_t now) {
         if (g_doms.domains[d].life != QK_LIFE_ALIVE || g_ipc.thr[d] != QK_THR_PARKED) continue;
         if (g_ipc.thr_deadline[d] == 0) continue;
         if (now >= g_ipc.thr_deadline[d] && qk_ipc_wait_timeout(&g_ipc, d) == QK_IPC_OK) {
-            qk_arch_ctx_set_ret(&g_rt[d].ctx, QK_REFUSED, 0);
+            qk_arch_ctx_set_ret1(&g_rt[d].ctx, QK_REFUSED);
             (void)qk_queue_add(&g_queue, d);
         } else {
             sleepers = true;
