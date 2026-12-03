@@ -2,7 +2,7 @@
 
 An operating system written in modern C23, built around capabilities from the silicon to the desktop. It merges qOS's kernel and driver model with the Capability Display System, and adds what lies between them.
 
-**Status:** early C23 implementation. The UEFI bootloader, boot image tools, `machc`, `lib/vcore` state machines, and the first kernel (`qk-core`, with backends for AArch64 and RISC-V 64) build with a plain `Makefile` and pass their host and QEMU tests (`make test`, then `make test-boot` and `make test-kernel`, each with a `-rv64` twin). Nothing has run on bare-metal hardware yet.
+**Status:** early C23 implementation. The UEFI bootloader, boot image tools, `machc`, `lib/vcore` state machines, and the first kernel (`qk-core`, with backends for AArch64 and RISC-V 64) build with a plain `Makefile` and pass their host and QEMU tests (`make test`, then `make test-boot` and `make test-kernel`, each with a `-rv64` twin). Domains, IPC and sessions have state-space searches with seeded flaws. The Store, the network core and `rc` aren't written. Nothing has run on bare-metal hardware yet.
 
 ## Read in this order
 

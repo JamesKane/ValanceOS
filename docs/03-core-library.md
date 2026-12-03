@@ -71,6 +71,22 @@ Each row is an assumption that made sense in 1972, what it costs now, and what r
 - **C.9** A capability MUST be an opaque, typed handle struct. Types don't cross a domain: a received capability is claimed, and a mismatch hands it back (qOS 04). Raw integer handle numbers MUST NOT be exposed above `vcore`.
 - **C.10** `vcore::session` implements CDS §6 once, for every service. Byte streams are one session type (`Stream`), used for pipes, text windows and network connections. A service with a stable interface defines it with `#[interface]` (CDS 6.21).
 
+  **Measured on the host, 2026-12-03:** `lib/vcore/test_session.c` searches every state of a client and a service session sharing one cell each way, and holds both to a ledger of its own. It found that a `destroy` refused for a full queue had already removed the object: the service never heard of it, and asking again said `Gone`. It's fixed. `fail` had the same order and is fixed too, but the search didn't find that one: only a client's `fail` can be refused, the client never fails anything there, and only a scripted case in `test_vcore.c` holds it, outside the seeded-flaw check.
+
+  | Shape | What's in it | States |
+  |---|---|---|
+  | `deep` | Overflow, Reset, calls and failure on one object | 47,399 |
+  | `merge` | State and Accumulate sharing a slot | 2,621 |
+  | `client` | A client that fills its own queue, over two objects | 33,193 |
+  | `wide` | Races between two objects | 375,045 |
+  | `quota` | A service that refuses what a client created | 2,917 |
+
+  The search catches all 23 seeded flaws. Every state reached is also audited: the sessions as the code left them and as rebuilt from the state's bytes must have the same future. The run takes about 9 seconds and under 150 MB here, and about 65 seconds and 220 MB under AddressSanitizer and UBSan with clang.
+
+  **What it doesn't cover.** Peers are honest and every message is one cell. No message carries a CapRef, so releasing the refs of a discarded message (CDS 6.11) never runs. There's one State key. Only the client creates and destroys objects, and only the service fails them. The shapes aren't a product.
+
+  **Properties no seeded flaw has fired,** so nothing shows that they can: those on slots, queue counts and the object table; a queue that never drains; messages that were never sent arriving at either side; a service that loses an object, can't adopt one, can't send a refusal or has no place for a reply it owes; State going backwards; Accumulate delivering too much; and the coverage checks.
+
 ## The one wait
 
 The strongest single finding of the NeoDarwin API study (F-201, F-203) was that applications want one wait covering everything. Every wrapper library exists partly to rebuild it.

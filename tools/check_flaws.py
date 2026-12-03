@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
-"""Verifies that all 52 kernel-core seeded flaws are caught by test_domains,
-test_ipc, and test_lease, without cluttering production C sources with flaw
-hooks. Mutates isolated copies in a temporary directory and never edits the
-working tree. Run from the repository root.
+"""Verifies that all 75 seeded flaws in the kernel core and in vcore's sessions are
+caught by test_domains, test_ipc, test_lease and test_session, without cluttering
+production C sources with flaw hooks. Mutates isolated copies in a temporary directory
+and never edits the working tree. Run from the repository root.
 
 The unmutated suites must pass first. A flaw counts as caught only when its suite
-exits 1 and reports the violation, and for the ipc suite only when its search is what
-reports it: scripted cases beside the search mustn't stand in for it. A crash, a timeout, an unfinished search or any
-other ending is an error, since no check was shown to fail.
+exits 1 and reports the violation, and for a suite with a search only when the search is
+what reports it: scripted cases beside it mustn't stand in for it. A crash, a timeout,
+an unfinished search or any other ending is an error, since no check was shown to fail.
 
 HOST_CC, HOST_CFLAGS and HOST_LDFLAGS are read from the environment, as the
 Makefile sets them."""
@@ -27,15 +27,20 @@ CC = shlex.split(os.environ.get("HOST_CC", "gcc"))
 CFLAGS = [f for f in shlex.split(os.environ.get("HOST_CFLAGS", "-std=c23 -O2"))
           if f != "-Werror" and not f.startswith("-Werror=")]
 LDFLAGS = shlex.split(os.environ.get("HOST_LDFLAGS", ""))
-# The ipc search takes about 35 s under the sanitizers, and a missed flaw runs all of it.
+# Under the sanitizers the ipc search takes about 35 s and the session search about 65 s,
+# and a missed flaw runs all of it.
 TIMEOUT_S = 180
 
 # Each suite's objects, as in the Makefile's TEST_*_SRCS.
 SUITES = {
-    "domains": ("domains.c", "test_domains.c"),
-    "ipc": ("domains.c", "ipc.c", "test_ipc.c"),
-    "lease": ("lease.c", "test_lease.c"),
+    "domains": ("kernel/qk-core/domains.c", "kernel/qk-core/test_domains.c"),
+    "ipc": ("kernel/qk-core/domains.c", "kernel/qk-core/ipc.c", "kernel/qk-core/test_ipc.c"),
+    "lease": ("kernel/qk-core/lease.c", "kernel/qk-core/test_lease.c"),
+    "session": ("lib/vcore/wire.c", "lib/vcore/session.c", "lib/vcore/test_session.c"),
 }
+# Where a suite's report must come from: scripted cases beside a search mustn't
+# stand in for it.
+SEARCHED = ("ipc", "session")
 
 # Each entry: (name, suite, rel_src, [(old, new), ...])
 FLAWS = [
@@ -312,12 +317,135 @@ FLAWS = [
         ("case QK_LS_CLEAR:\n        g->leases[l].state = QK_LS_ENDED;",
          "case QK_LS_CLEAR:\n        /* ProviderBlocks */"),
     ]),
+
+    # ---- session.c (23) -----------------------------------------------------
+    ("ReuseIds", "session", "lib/vcore/session.c", [
+        ("    remove_object(s, idx);\n    return e;\n}",
+         "    remove_object(s, idx);\n    s->next_id = id;\n    return e;\n}"),
+    ]),
+    ("DestroyedIsFatal", "session", "lib/vcore/session.c", [
+        ("            if (deliver) break;",
+         "            if (!find_object(s, id, &idx)) return err_closed(session_close(s, VC_VIOL_ID));\n"
+         "            if (deliver) break;"),
+    ]),
+    ("NoGoneAnswer", "session", "lib/vcore/session.c", [
+        ("            if (h.call != 0) {\n                e = vc_session_reply(",
+         "            if (false) {\n                e = vc_session_reply("),
+    ]),
+    ("FailedAcceptsRequests", "session", "lib/vcore/session.c", [
+        ("                if (s->objects[idx].has_failed) {\n                    uint32_t st",
+         "                if (false) {\n                    uint32_t st"),
+    ]),
+    ("StateGrows", "session", "lib/vcore/session.c", [
+        ("if (find_queued(s, VC_CLASS_STATE, object, opcode, key, &slot)) {",
+         "if (false && find_queued(s, VC_CLASS_STATE, object, opcode, key, &slot)) {"),
+        ("if (kind == VC_ENT_COALESCED && s->queued_coalesced >= s->limits.coalesced) {",
+         "if (false) {"),
+    ]),
+    ("StateKeepsOld", "session", "lib/vcore/session.c", [
+        ("        if (body_len > 0) memcpy(ent->bytes + VC_HEADER_BYTES, body, body_len);\n        ent->len = size;",
+         "        ent->len = size;"),
+    ]),
+    ("NoReplySlots", "session", "lib/vcore/session.c", [
+        ("    return enqueue2(s, VC_ENT_REPLY, VC_CLASS_RELIABLE, object, VC_OP_REPLY, 0, call,",
+         "    if (s->owed > 0) --s->owed;\n"
+         "    return enqueue2(s, VC_ENT_RELIABLE, VC_CLASS_RELIABLE, object, VC_OP_REPLY, 0, call,"),
+    ]),
+    ("NoReset", "session", "lib/vcore/session.c", [
+        ("    s->reset_due = true;\n", ""),
+    ]),
+    ("IgnoreFailed", "session", "lib/vcore/session.c", [
+        ("    if (s->objects[idx].has_failed) return err_failed(s->objects[idx].failed_reason);\n", ""),
+    ]),
+    ("DestroyBeforeRoom", "session", "lib/vcore/session.c", [
+        ("    e = enqueue2(s, VC_ENT_RELIABLE, VC_CLASS_RELIABLE, id, VC_OP_DESTROY, 0, 0,",
+         "    remove_object(s, idx);\n"
+         "    e = enqueue2(s, VC_ENT_RELIABLE, VC_CLASS_RELIABLE, id, VC_OP_DESTROY, 0, 0,"),
+        ("    if (e.kind != VC_OK) return e;\n    remove_object(s, idx);\n    return e;",
+         "    return e;"),
+    ]),
+    ("RefusedCallIsPending", "session", "lib/vcore/session.c", [
+        ("    if (e.kind != VC_OK) return e;\n    ++s->next_call;",
+         "    ++s->next_call;"),
+    ]),
+    ("ReplyNeverRepaid", "session", "lib/vcore/session.c", [
+        ("            if (s->owed > 0) --s->owed;\n            break;",
+         "            break;"),
+    ]),
+    ("AccumulateReplaces", "session", "lib/vcore/session.c", [
+        ("        combine(ent->bytes + VC_HEADER_BYTES, body, body_len);",
+         "        memcpy(ent->bytes + VC_HEADER_BYTES, body, body_len);\n        (void)combine;"),
+    ]),
+    ("FullClientDropsSilently", "session", "lib/vcore/session.c", [
+        ("    if (s->side == VC_SIDE_CLIENT) return err_simple(VC_ERR_WOULD_BLOCK);",
+         "    if (s->side == VC_SIDE_CLIENT) return err_ok();"),
+    ]),
+    # The client's own messages to an object, which only the search's sends can tell apart.
+    ("SendsOvertake", "session", "lib/vcore/session.c", [
+        ("    s->order_ring[tail] = slot;\n    ++s->order_len;",
+         "    s->order_ring[tail] = slot;\n"
+         "    if (s->order_len > 0 && s->side == VC_SIDE_CLIENT) {\n"
+         "        size_t before = (tail + s->total_slots - 1) % s->total_slots;\n"
+         "        uint16_t other = s->order_ring[before];\n"
+         "        if (s->slots[slot].bytes[0] != 0 && s->slots[other].opcode == s->slots[slot].opcode) {\n"
+         "            s->order_ring[before] = slot;\n"
+         "            s->order_ring[tail] = other;\n"
+         "        }\n"
+         "    }\n"
+         "    ++s->order_len;"),
+    ]),
+    ("DestroyKeepsObject", "session", "lib/vcore/session.c", [
+        ("                remove_object(s, idx);\n                break;\n            }\n            continue;",
+         "                break;\n            }\n            continue;"),
+    ]),
+    ("GoneSaysOk", "session", "lib/vcore/session.c", [
+        ("            uint16_t status = VC_STATUS_GONE;",
+         "            uint16_t status = VC_STATUS_OK;"),
+    ]),
+    ("EventsOvertake", "session", "lib/vcore/session.c", [
+        ("    s->order_ring[tail] = slot;\n    ++s->order_len;",
+         "    s->order_ring[tail] = slot;\n"
+         "    if (s->order_len > 0 && s->side == VC_SIDE_SERVICE) {\n"
+         "        size_t before = (tail + s->total_slots - 1) % s->total_slots;\n"
+         "        uint16_t other = s->order_ring[before];\n"
+         "        if (s->slots[slot].bytes[0] != 0 && s->slots[other].opcode == s->slots[slot].opcode) {\n"
+         "            s->order_ring[before] = slot;\n"
+         "            s->order_ring[tail] = other;\n"
+         "        }\n"
+         "    }\n"
+         "    ++s->order_len;"),
+    ]),
+    ("SendDroppedWhenFull", "session", "lib/vcore/session.c", [
+        ("VcErr e = session_usable(s, object);\n    if (e.kind != VC_OK) return e;\n"
+         "    return enqueue2(s, VC_ENT_RELIABLE,",
+         "VcErr e = session_usable(s, object);\n    if (e.kind != VC_OK) return e;\n"
+         "    if (s->side == VC_SIDE_CLIENT && s->queued_reliable >= s->limits.reliable) return err_ok();\n"
+         "    return enqueue2(s, VC_ENT_RELIABLE,"),
+    ]),
+    ("DestroyedStillHears", "session", "lib/vcore/session.c", [
+        ("            if (deliver) break;",
+         "            if (deliver || (s->side == VC_SIDE_CLIENT && !find_object(s, id, &idx))) break;"),
+    ]),
+    ("FailureUnsent", "session", "lib/vcore/session.c", [
+        ("    e = notify_failed(s, id, reason);\n    if (e.kind != VC_OK) return e;",
+         "    if (e.kind != VC_OK) return e;"),
+    ]),
+    # Two objects' State meet only where there are two objects.
+    ("CoalesceAcrossObjects", "session", "lib/vcore/session.c", [
+        ("e->cls == cls && e->object == object && e->opcode",
+         "e->cls == cls && (e->object == object || object != 0) && e->opcode"),
+    ]),
+    # Only a service that refuses for quota shows this one.
+    ("QuotaForgetsId", "session", "lib/vcore/session.c", [
+        ("    s->peer_high = id;\n    return insert_object(s, id);",
+         "    e = insert_object(s, id);\n    if (e.kind == VC_OK) s->peer_high = id;\n    return e;"),
+    ]),
 ]
 
 
-def compile_obj(src: Path, obj: Path, inc_root: Path) -> subprocess.CompletedProcess:
+def compile_obj(src: Path, obj: Path, inc: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [*CC, *CFLAGS, "-I", str(inc_root / "kernel" / "qk-core"), "-c", str(src), "-o", str(obj)],
+        [*CC, *CFLAGS, "-I", str(inc), "-c", str(src), "-o", str(obj)],
         capture_output=True,
         text=True,
     )
@@ -344,7 +472,7 @@ def link_and_run(suite: str, objs: list[Path], exe: Path) -> tuple[str, str]:
         return ("ERROR", f"exit {run.returncode} without a violation report: {err[-500:]}")
     if "INCOMPLETE" in report:
         return ("INCOMPLETE", report)
-    if suite == "ipc" and not report.startswith("ipc checker FAIL in the search"):
+    if suite in SEARCHED and not report.startswith(f"{suite} checker FAIL in the search"):
         return ("NOT-BY-THE-SEARCH", report)
     return ("VIOLATION", report)
 
@@ -363,11 +491,12 @@ def run_flaw(idx: int, flaw, work: Path, base_objs: dict[str, Path], orig_texts:
     mut_src = case_dir / Path(rel_src).name
     mut_src.write_text(text)
     mut_obj = case_dir / "mut.o"
-    r = compile_obj(mut_src, mut_obj, work / "src")
+    # A mutated copy finds its headers where the original lives.
+    r = compile_obj(mut_src, mut_obj, work / "src" / Path(rel_src).parent)
     if r.returncode != 0:
         return (suite, name, f"BUILD-ERROR: {r.stderr.strip().splitlines()[-1] if r.stderr.strip() else 'failed'}")
 
-    objs = [mut_obj if src == mut_src.name else base_objs[src] for src in SUITES[suite]]
+    objs = [mut_obj if src == rel_src else base_objs[src] for src in SUITES[suite]]
     outcome, detail = link_and_run(suite, objs, case_dir / f"test_{suite}")
     if outcome == "VIOLATION":
         return (suite, name, "CAUGHT")
@@ -381,15 +510,16 @@ def main() -> int:
         work = Path(tmp)
         src_root = work / "src"
         shutil.copytree(ROOT / "kernel" / "qk-core", src_root / "kernel" / "qk-core")
+        shutil.copytree(ROOT / "lib" / "vcore", src_root / "lib" / "vcore")
         (src_root / "runtime" / "bootimage").mkdir(parents=True)
         shutil.copy2(ROOT / "runtime" / "bootimage" / "bootimage.h",
                      src_root / "runtime" / "bootimage" / "bootimage.h")
 
         base_objs: dict[str, Path] = {}
         for name in sorted({src for srcs in SUITES.values() for src in srcs}):
-            src = src_root / "kernel" / "qk-core" / name
+            src = src_root / name
             obj = work / f"base_{src.stem}.o"
-            r = compile_obj(src, obj, src_root)
+            r = compile_obj(src, obj, src.parent)
             if r.returncode != 0:
                 print(f"check_flaws: failed to compile {name}:\n{r.stderr}", file=sys.stderr)
                 return 1

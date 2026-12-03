@@ -50,7 +50,9 @@ Things nobody has designed yet, in rough order of how soon they bite.
 |---|---|---|
 | Whether Sky1's two quiet proofs hold on silicon. Both rest on inference (`kernel/06`, Classes), and an unconfined Master's memory rests on them | Before the GPU or VPU driver reuses memory | `kernel/06` |
 | Whether Sky1's peripheral DMA is behind an SMMU: the devicetree has no SMMU nodes, so it needs the board's IORT | M7 | `kernel/06` |
-| Nothing searches `session.c`'s state space. `experiments/session` checked the Rust `vcore`, which is gone, and its `full` shape never finished, so two objects with deep queues together were unexplored even then | M1 | `experiments/session` |
+| The search of `session.c` has honest peers, one-cell messages with no CapRefs, one key, objects made and destroyed only by the client and failed only by the service. A lying peer, messages over several cells and what allocates have no C test | M1 | `lib/vcore/test_session.c` |
+| A service's overflow loses lifetime messages. **Measured,** each by a probe: a `create` that overflows, or one still queued when something else does, returns success, and the next message on that object closes the client's session; a queued destructor that's dropped leaves the client holding the object. CDS 6.15 doesn't say what happens to these | M1 | [11](11-display-system.md) 6.15 |
+| A request already in flight to an object the service refused is answered `Gone`, not with the reason creation failed (CDS 6.10): the service keeps nothing of a refused ID | M1 | `lib/vcore/session.c` |
 | `Loop` has no completion rings or executor yet (C.11). Completions are a Signal and the program's own ring | M2 | C.12 |
 | An unhandled `interrupt` or `hangup` doesn't end the domain yet (R.11): `qos` has no exit | M1 | R.11 |
 | A per-client limit on a server's table, so a full table can't block other callers | M1 | `kernel/04` |

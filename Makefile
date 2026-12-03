@@ -336,9 +336,14 @@ TEST_VCORE_SRCS := lib/vcore/wire.c lib/vcore/deposits.c lib/vcore/session.c lib
 $(BUILD)/test/test_vcore: $(addprefix $(BUILD)/host/,$(TEST_VCORE_SRCS:.c=.o)) | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
+TEST_SESSION_SRCS := lib/vcore/wire.c lib/vcore/session.c lib/vcore/test_session.c
+$(BUILD)/test/test_session: $(addprefix $(BUILD)/host/,$(TEST_SESSION_SRCS:.c=.o)) | $(BUILD)/test
+	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
+
 TESTS := $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/test_manifest \
          $(BUILD)/test/test_qk_core_aarch64 $(BUILD)/test/test_qk_core_rv64 $(BUILD)/test/test_domains \
-         $(BUILD)/test/test_ipc $(BUILD)/test/test_lease $(BUILD)/test/test_vcore
+         $(BUILD)/test/test_ipc $(BUILD)/test/test_lease $(BUILD)/test/test_vcore \
+         $(BUILD)/test/test_session
 
 # Everything that is compiled, and nothing that is run. `compdb` reads this dry.
 build-all: vimage machc loader loader-rv64 testkernel testkernel-rv64 qk qk-debug qk-rv64 qk-rv64-debug $(TESTS)
@@ -358,6 +363,7 @@ test: all testkernel testkernel-rv64 qk-debug qk-rv64-debug format-check $(TESTS
 	./$(BUILD)/test/test_ipc
 	./$(BUILD)/test/test_lease
 	ASAN_OPTIONS="allocator_may_return_null=1:$$ASAN_OPTIONS" ./$(BUILD)/test/test_vcore
+	./$(BUILD)/test/test_session
 	python3 -I tools/check_flaws.py
 	python3 -I tools/vimage/test_real_elf.py $(BUILD)/vimage
 	python3 -I tools/machc/test.py

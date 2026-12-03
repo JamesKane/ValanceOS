@@ -1,6 +1,6 @@
 # Handoff
 
-Written 2026-12-03, with the IPC state-space search, which follows commit `6cbdea8`. Read this
+Written 2026-12-03, with the session state-space search, which follows commit `839dea5`. Read this
 first, then `docs/kernel/09-qk.md`. This describes one moment: if it disagrees with the
 code or `git log`, they win.
 
@@ -12,7 +12,7 @@ V-27). `origin` is on GitHub. When this was written, local `main` was ahead of i
 
 | Piece | State |
 |---|---|
-| `lib/vcore`: wire, deposits, session state machine, timers | Tested on host (`make test`) |
+| `lib/vcore`: wire, deposits, session state machine, timers | Tested on host (`make test`). Sessions are searched, with seeded flaws |
 | `tools/machc`, `machine/`: Sky1, virt, K3, Q8B descriptions | Sky1 and virt complete, emitting C23 manifests. Q8B and K3 unfinished |
 | `runtime/bootimage`, `runtime/handoff`, `runtime/manifest`, `boot/loader` | Boots on real UEFI firmware under QEMU, AArch64 and RISC-V 64 (`make test-boot`, `make test-boot-rv64`) |
 | `kernel/qk-core`: frames, tables, loader, run queue, domains, IPC, leases | Tested on host, with seeded flaws. Domains and IPC are searched, leases are scripted |
@@ -33,22 +33,27 @@ Since the rewrite the tree was reviewed end to end. What that changed, in order:
 - `e468749` to `588ab32`: RISC-V 64 and the architecture seam (V-37), then review fixes.
 - `e6b8a27` to `304ecf9`: sanitizer and QEMU exit fixes, and self-tests, seeded flaws and
   debug hooks taken out of release kernels.
+- `6cbdea8`: the docs brought up to the RISC-V port and the C23 tree.
+- `839dea5`: the IPC state-space search. No kernel source changed.
+- The commit that carries this note: the session state-space search, and the fix for what
+  it found. `destroy` and `fail`, refused for a full queue, had already changed the
+  session.
 
 ## Check it still works
 
 From the repository root, before changing anything:
 
-    make test          # host tests, the three checkers, machc's descriptions, format-check
+    make test          # host tests, seeded flaws, machc's descriptions, format-check
     make test-boot     # python3 -I boot/run.py -> wrong: 0
     make test-kernel   # python3 -I kernel/run.py -> wrong: 0 at EL1, EL2 with and without VHE
     make test-boot-rv64    # -> wrong: 0
     make test-kernel-rv64  # -> wrong: 0 in S-mode
 
-**Measured** on 2026-12-03: all five passed at `304ecf9`. With the IPC search, `make test`
-passes again: domains 9 of 9 seeded flaws, IPC 26 of 26, leases 17 of 17, `machc` 43
-descriptions refused for the right reason plus 10 malformed and 1 sound. The IPC search
-changed no production source, so the QEMU runs weren't repeated. The firmware is
-`/usr/share/edk2/aarch64/QEMU_EFI.fd`, and for RISC-V
+**Measured** on 2026-12-03: all five passed at `304ecf9`. With the IPC and session
+searches, `make test` passes: domains 9 of 9 seeded flaws, IPC 26 of 26, leases 17 of 17,
+sessions 23 of 23, `machc` 43 descriptions refused for the right reason plus 10 malformed
+and 1 sound. Neither search changed kernel source, so the QEMU runs weren't repeated. The
+firmware is `/usr/share/edk2/aarch64/QEMU_EFI.fd`, and for RISC-V
 `/usr/share/edk2/riscv/RISCV_VIRT_CODE.qcow2` with its `VARS` file.
 
 `make tidy` runs `clang-tidy` and isn't part of `make test`: it reports 33 warnings, none
@@ -79,9 +84,11 @@ from a Swift toolchain.
 **Recommended order.** Nobody has decided this, so change it if reading the code says so.
 
 Against the roadmap, M2's boot item is done and M1 has met none of its exit criteria
-(AC-18, AC-20, AC-27). The recommendation from that comparison: a state-space checker for
-`session.c`, then the Store's commit core with its checker (AC-18), and only then items 1
-to 3. The list below is the kernel's own order.
+(AC-18, AC-20, AC-27). The session checker, one of M1's items, is done. So next is the
+Store's commit core with its checker, simulator and fuzzer (AC-18, `docs/05-storage.md`):
+nothing of it is written in C. Items 1 to 3 below, the kernel's own order, come after.
+Before any service creates objects, the first question under "Waiting on the owner"
+wants an answer.
 
 1. **Let the manifest grant a Signal and a WaitSet,** and add probes that block on one.
    Nothing under QEMU waits, gives a capability away, or watches for calls today, so
@@ -102,6 +109,13 @@ Smaller, and open:
 
 ## Waiting on the owner
 
+- **Open: what a full queue does to an object's lifetime messages.** **Measured:** a
+  service's `create` that overflows reports success, and the next message on that object
+  closes the client's session. A queued `destroy` that overflow drops leaves the client
+  holding the object. CDS 6.15 says nothing about either. Suggested: overflow never drops
+  these, and a `create` with no room returns `WOULD_BLOCK`. No V-number yet.
+- **Open, from reading the code:** a request in flight to an object the service refused is
+  answered `Gone`, where CDS 6.10 wants the creation's reason.
 - **V-30, V-36, open:** raised by two rulings of 2026-12-03: no POSIX layer, with a native
   C toolchain in its place (V-29, O-5 revised), and no Mesa, with a Vulkan-compliant GPU stack
   written from scratch (V-31, V-35). Open are what C library the toolchain ships, and
@@ -123,15 +137,23 @@ All are in `docs/14-decisions.md`.
   naming the model that did the work.
 - **Claims are tagged** Measured, Decided, Open or From memory, in short plain prose.
   Decisions get a V-number with a default.
-- **A clean result is suspect until seeded flaws fail.** Kernel-core seeded flaws are
-  verified externally by `tools/check_flaws.py` (run by `make test`) rather than living
-  inline in production sources.
+- **A clean result is suspect until seeded flaws fail.** Seeded flaws in the kernel core
+  and in `vcore`'s sessions are verified externally by `tools/check_flaws.py` (run by
+  `make test`) rather than living inline in production sources. Where a suite has a
+  search, only the search's report counts as a catch.
 - **`make test` must pass, format and all.** Run `make format` before it.
 
 ## What bit us
 
 - **Run state-space checkers under `ulimit -v`** with a budget in the binary that reports
   INCOMPLETE. One took 42 GB in two minutes and the OS killed the session.
+- **An audit must be shown able to fail.** The first one in `test_ipc.c` couldn't: restore
+  zeroed the very fields it was meant to miss.
+- **Don't drop a refused action from a search.** Hold it to "nothing changed". The Rust
+  session checker threw the state away, which is where the `destroy` defect would have
+  shown.
+- **A property no flaw has fired has shown nothing either.** `docs/03-core-library.md`
+  lists the session search's.
 - **Run mutants on a passing baseline,** and on a copy of the tree, so nothing is edited
   under them.
 - **A new test that passes first time has shown nothing.** Break the code it guards and
@@ -158,7 +180,8 @@ All are in `docs/14-decisions.md`.
 ## Known soft spots
 
 - RISC-V has no `WFI` probe, and its timebase is a constant 10 MHz in `arch.c`.
-- Nothing searches `session.c`'s state space: `experiments/session` checked the Rust.
+- The session search's peers are honest. `tests/session.rs`'s lying peer and multi-cell
+  messages went with the Rust, and nothing replaced them.
 - **`docs/evidence/kernel/mutants.py` is stale.** It edits Rust files that are gone, so
   the 75 of 80 it once measured says nothing about the C. Port it or retire it.
 - Not exercised by any test: wait deadlines, root's wakeups at exit, the floor check at

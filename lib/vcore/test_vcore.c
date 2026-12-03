@@ -186,6 +186,19 @@ static void test_limits(void) {
     CHECK(vc_session_state(&s, 0, 1, 7, b, SIZE_MAX - 8).kind == VC_ERR_TOO_BIG, "wrapping state length");
     vc_session_free(&s);
 
+    // A full queue refuses a destructor or a failure whole, so it can be asked again.
+    VcLimits one = { .max_message = 64, .reliable = 1, .coalesced = 1, .calls = 1, .objects = 2 };
+    CHECK(vc_session_init(&s, VC_SIDE_CLIENT, one, cc), "init");
+    uint64_t obj = 0;
+    CHECK(vc_session_create(&s, 0, 1, nullptr, 0, nullptr, 0, &obj).kind == VC_OK, "create fills the queue");
+    CHECK(vc_session_destroy(&s, obj).kind == VC_ERR_WOULD_BLOCK, "destroy refused");
+    CHECK(vc_session_fail(&s, obj, 3).kind == VC_ERR_WOULD_BLOCK, "fail refused");
+    CHECK(vc_session_flush(&s).kind == VC_OK, "flush");
+    CHECK(vc_session_send(&s, obj, 1, nullptr, 0, b, 1).kind == VC_OK, "and the object is as it was");
+    CHECK(vc_session_flush(&s).kind == VC_OK, "flush again");
+    CHECK(vc_session_destroy(&s, obj).kind == VC_OK, "destroy asked again");
+    vc_session_free(&s);
+
     // A table that can't be allocated leaves nothing that looks usable.
     VcDeposits d = {};
     uint32_t ref = 0;

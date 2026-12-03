@@ -165,7 +165,7 @@ qOS's strongest idea is applied across the system.
 | TCP | Deterministic simulator, differential captures | N.15 |
 | Calls, the wait | Exhaustive state exploration, seeded flaws | `kernel/qk-core/test_ipc.c` |
 | A Link's handshake | Exhaustive on a model, with store buffers | `check-link` |
-| Session protocol above that | Host unit tests (`lib/vcore/test_vcore.c`) and historical `session-check` | `lib/vcore/test_vcore.c` |
+| Session protocol above that | State exploration with honest peers, seeded flaws | `lib/vcore/test_session.c` |
 | Compile-time rules | `// @bad` and `// @ok` compile-fail cases at release opt level | qOS 03 |
 | Dependency budget | `vaudit` | X.16 |
 | Native compiler | Self-build fixed point with a seeded miscompilation, and a differential build against stock compilers | T.26 |

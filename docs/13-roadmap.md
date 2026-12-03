@@ -34,7 +34,7 @@ This set of documents, then the merge.
 
 No kernel required. Everything runs on Linux under `make test`.
 
-**Where it stands (2026-12-03, at `304ecf9`):** the `vcore` state machines and `machc` for Sky1 and `virt` are in C23 and tested. The session checker, `rc`, the Store core, `netd`, `vaudit` and the compiler count aren't started in C, so none of AC-18, AC-20 and AC-27 passes. `experiments/session` checked the Rust `vcore`, which is gone.
+**Where it stands (2026-12-03):** the `vcore` state machines and `machc` for Sky1 and `virt` are in C23 and tested, and `session.c` has a state-space checker (`lib/vcore/test_session.c`, limits in [14](14-decisions.md)). `rc`, the Store core, `netd`, `vaudit` and the compiler count aren't started in C, so none of AC-18, AC-20 and AC-27 passes.
 
 - `vcore` state machines (`wire`, `deposits`, `session`, `timers`) with host unit tests.
 - Session protocol with C23 wire headers and a state-machine checker.

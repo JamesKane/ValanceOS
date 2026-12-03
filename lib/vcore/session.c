@@ -264,9 +264,12 @@ VcErr vc_session_fail(VcSession *s, uint64_t id, uint16_t reason) {
     if (e.kind != VC_OK) return e;
     size_t idx = 0;
     if (!find_object(s, id, &idx)) return err_simple(VC_ERR_GONE);
+    // Refused for room, nothing has happened: the caller can ask again.
+    e = notify_failed(s, id, reason);
+    if (e.kind != VC_OK) return e;
     s->objects[idx].has_failed = true;
     s->objects[idx].failed_reason = reason;
-    return notify_failed(s, id, reason);
+    return e;
 }
 
 VcErr vc_session_destroy(VcSession *s, uint64_t id) {
@@ -275,9 +278,13 @@ VcErr vc_session_destroy(VcSession *s, uint64_t id) {
     if (!is_mine(s, id) || id == 0) return err_simple(VC_ERR_NOT_OWNER);
     size_t idx = 0;
     if (!find_object(s, id, &idx)) return err_simple(VC_ERR_GONE);
+    // Removed only once the peer is sure to hear of it, or a full queue would lose
+    // the destructor and a second try would find nothing to destroy.
+    e = enqueue2(s, VC_ENT_RELIABLE, VC_CLASS_RELIABLE, id, VC_OP_DESTROY, 0, 0,
+                 nullptr, 0, nullptr, 0, nullptr, 0);
+    if (e.kind != VC_OK) return e;
     remove_object(s, idx);
-    return enqueue2(s, VC_ENT_RELIABLE, VC_CLASS_RELIABLE, id, VC_OP_DESTROY, 0, 0,
-                    nullptr, 0, nullptr, 0, nullptr, 0);
+    return e;
 }
 
 VcErr vc_session_send(VcSession *s, uint64_t object, uint16_t opcode,
