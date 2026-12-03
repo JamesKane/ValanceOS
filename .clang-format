@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Valance OS C23 style, fitted to the code as it stood at the C23 rewrite.
+# Keys are kept to what clang-format 17 knows, so an older clangd can still format.
+#
+# ColumnLimit 0 keeps the line breaks the author chose. What this style cannot keep is
+# several statements on one line (`if (x) { a; b; }`, `a; b;`): those are split.
+Language: Cpp
+BasedOnStyle: LLVM
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 0
+PointerAlignment: Right
+QualifierAlignment: Leave
+SortIncludes: Never
+IncludeBlocks: Preserve
+IndentCaseLabels: false
+BreakBeforeBraces: Attach
+Cpp11BracedListStyle: false
+SpaceBeforeCpp11BracedList: false
+SpaceAfterCStyleCast: false
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Always
+AllowShortFunctionsOnASingleLine: All
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortEnumsOnASingleLine: true
+AlignAfterOpenBracket: Align
+AlignOperands: Align
+AlignTrailingComments:
+  Kind: Leave
+AlignEscapedNewlines: DontAlign
+AlignArrayOfStructures: None
+BinPackArguments: true
+BinPackParameters: true
+BreakBeforeBinaryOperators: None
+BreakBeforeTernaryOperators: true
+ContinuationIndentWidth: 4
+IndentPPDirectives: None
+InsertBraces: false
+InsertNewlineAtEOF: true
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1
+ReflowComments: false
+SeparateDefinitionBlocks: Leave
+SpaceInEmptyBlock: false
+SpacesInContainerLiterals: false
+PenaltyReturnTypeOnItsOwnLine: 1000

@@ -132,6 +132,11 @@ static constexpr uint32_t LOADER_CODE = 1;
 static constexpr uint32_t LOADER_DATA = 2;
 
 // Compiler-generated freestanding helpers.
+// The compiler emits calls to these, and nothing else declares them.
+void *memcpy(void *dst, const void *src, size_t n);
+void *memset(void *dst, int c, size_t n);
+void *memmove(void *dst, const void *src, size_t n);
+
 void *memcpy(void *dst, const void *src, size_t n) {
     uint8_t *d = dst;
     const uint8_t *s = src;

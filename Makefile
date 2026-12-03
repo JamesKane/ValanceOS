@@ -6,7 +6,12 @@ CROSS_CC ?= clang
 LLD ?= ld.lld
 LLD_LINK ?= lld-link
 
-COMMON_FLAGS := -std=c23 -O2 -Wall -Wextra -Werror -Wswitch-enum
+# Strict ISO C23, no GNU dialect. Every warning here is one the tree already passes
+# under both compilers, so a new one is a regression and stops the build.
+WARN_FLAGS := -Wall -Wextra -Wpedantic -Werror -Wswitch-enum -Wshadow -Wconversion -Wsign-conversion \
+              -Wstrict-prototypes -Wmissing-prototypes -Wundef -Wvla -Wimplicit-fallthrough -Wcast-qual \
+              -Wformat=2 -Wnull-dereference -Wdouble-promotion
+COMMON_FLAGS := -std=c23 -O2 $(WARN_FLAGS)
 HOST_CFLAGS := $(COMMON_FLAGS)
 UEFI_CFLAGS := --target=aarch64-unknown-windows $(COMMON_FLAGS) -ffreestanding -fno-stack-protector -mno-stack-arg-probe
 AARCH64_CFLAGS := --target=aarch64-none-elf $(COMMON_FLAGS) -ffreestanding -fno-asynchronous-unwind-tables \
@@ -15,9 +20,10 @@ KERN_CFLAGS := $(AARCH64_CFLAGS) -mgeneral-regs-only -mstrict-align -fno-jump-ta
 
 BUILD := build
 
-.PHONY: all clean test test-boot test-kernel vimage machc loader testkernel qk
+.PHONY: all build-all clean test test-boot test-kernel vimage machc loader testkernel qk \
+        compdb format format-check tidy lint
 
-all: vimage machc loader testkernel qk
+all: vimage machc loader testkernel qk compdb
 
 $(BUILD) $(BUILD)/boot $(BUILD)/test $(BUILD)/gen $(BUILD)/kernel:
 	@mkdir -p $@
@@ -146,7 +152,13 @@ $(BUILD)/test/test_lease: kernel/qk-core/lease.c kernel/qk-core/test_lease.c | $
 $(BUILD)/test/test_vcore: lib/vcore/wire.c lib/vcore/deposits.c lib/vcore/session.c lib/vcore/timers.c lib/vcore/test_vcore.c | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
 
-test: all $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/test_qk_core $(BUILD)/test/test_domains $(BUILD)/test/test_ipc $(BUILD)/test/test_lease $(BUILD)/test/test_vcore
+TESTS := $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/test_qk_core $(BUILD)/test/test_domains \
+         $(BUILD)/test/test_ipc $(BUILD)/test/test_lease $(BUILD)/test/test_vcore
+
+# Everything that is compiled, and nothing that is run. `compdb` reads this dry.
+build-all: vimage machc loader testkernel qk $(TESTS)
+
+test: all $(TESTS)
 	./$(BUILD)/test/test_bootimage
 	./$(BUILD)/test/test_handoff
 	./$(BUILD)/test/test_qk_core
@@ -162,6 +174,26 @@ test-boot:
 
 test-kernel:
 	python3 -I kernel/run.py
+
+# ---- Workspace: editor, style and static checks ----------------------------
+
+CLANG_FORMAT ?= clang-format
+CLANG_TIDY ?= clang-tidy
+C_SOURCES := $(shell git ls-files --cached --others --exclude-standard '*.c' '*.h')
+
+compdb: | $(BUILD)
+	@python3 -I tools/compdb.py $(BUILD)/compile_commands.json
+
+format:
+	$(CLANG_FORMAT) -i $(C_SOURCES)
+
+format-check:
+	$(CLANG_FORMAT) --dry-run --Werror $(C_SOURCES)
+
+tidy: compdb $(BUILD)/gen/virt_manifest.c
+	$(CLANG_TIDY) -p $(BUILD) --quiet $(filter %.c,$(C_SOURCES))
+
+lint: format-check tidy
 
 clean:
 	rm -rf $(BUILD)

@@ -47,7 +47,7 @@ static char *xstrndup(const char *s, size_t n) {
     return p;
 }
 
-static char *xasprintf(const char *fmt, ...) {
+[[gnu::format(printf, 1, 2)]] static char *xasprintf(const char *fmt, ...) {
     va_list ap, ap2;
     va_start(ap, fmt);
     va_copy(ap2, ap);
@@ -81,7 +81,7 @@ static void sb_puts(StrBuf *sb, const char *s) {
     sb_append(sb, s, strlen(s));
 }
 
-static void sb_printf(StrBuf *sb, const char *fmt, ...) {
+[[gnu::format(printf, 2, 3)]] static void sb_printf(StrBuf *sb, const char *fmt, ...) {
     va_list ap, ap2;
     va_start(ap, fmt);
     va_copy(ap2, ap);

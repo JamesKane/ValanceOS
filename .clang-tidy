@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Static checks and the naming the code already follows. Run with `make tidy`.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-reserved-identifier,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-narrowing-conversions,
+  -bugprone-branch-clone,
+  -bugprone-signed-bitwise,
+  -bugprone-assignment-in-if-condition,
+  cert-*,
+  -cert-dcl37-c,
+  -cert-dcl51-cpp,
+  -cert-err33-c,
+  clang-analyzer-*,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -clang-analyzer-optin.performance.Padding,
+  misc-*,
+  -misc-no-recursion,
+  -misc-include-cleaner,
+  -misc-use-internal-linkage,
+  performance-*,
+  -performance-no-int-to-ptr,
+  portability-*,
+  -portability-no-assembler,
+  readability-identifier-naming,
+  readability-misleading-indentation,
+  readability-redundant-declaration,
+  readability-duplicate-include
+WarningsAsErrors: ''
+HeaderFilterRegex: '^(?!.*/build/).*\.h$'
+CheckOptions:
+  readability-identifier-naming.TypedefCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.UnionCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.EnumConstantCase: UPPER_CASE
+  readability-identifier-naming.FunctionCase: lower_case
+  readability-identifier-naming.FunctionIgnoredRegexp: '^_start$'
+  readability-identifier-naming.ParameterCase: lower_case
+  readability-identifier-naming.MemberCase: lower_case
+  readability-identifier-naming.LocalVariableCase: lower_case
+  readability-identifier-naming.ConstexprVariableCase: UPPER_CASE
+  readability-identifier-naming.StaticConstantCase: UPPER_CASE
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE

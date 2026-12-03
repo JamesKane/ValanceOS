@@ -22,6 +22,16 @@ static constexpr size_t PC = 32;
 static constexpr size_t PSTATE = 33;
 static constexpr size_t FRAME_WORDS = 102;
 
+// The compiler emits calls to these, and nothing else declares them.
+void *memcpy(void *dst, const void *src, size_t n);
+void *memset(void *dst, int c, size_t n);
+void *memmove(void *dst, const void *src, size_t n);
+// Entered from entry.S.
+[[noreturn]] void kmain(const uint8_t *at);
+[[noreturn]] void kernel_trap(uint64_t vector);
+uint64_t el0_trap(void);
+uint64_t el0_irq(void);
+
 void *memcpy(void *dst, const void *src, size_t n) {
     uint8_t *d = dst;
     const uint8_t *s = src;

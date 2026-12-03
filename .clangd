@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# The flags come from build/compile_commands.json, which `make compdb` (and `make all`)
+# writes from the Makefile. Each file is parsed for the target it is built for.
+CompileFlags:
+  CompilationDatabase: build
+Diagnostics:
+  UnusedIncludes: Strict
+  MissingIncludes: None
+---
+# Headers have no command of their own and borrow a neighbour's. Opened alone, a
+# header uses little of what it declares.
+If:
+  PathMatch: .*\.h
+CompileFlags:
+  Add: [-Wno-unused-function, -Wno-unused-const-variable]

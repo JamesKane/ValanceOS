@@ -188,6 +188,9 @@ __attribute__((noinline)) static uint64_t deeper(uint64_t n) {
 }
 #endif
 
+// The image's entry point.
+[[noreturn]] void _start(void);
+
 [[noreturn]] void _start(void) {
 #if defined(PROBE_last)
     static const char MSG[] = "hello from EL0";

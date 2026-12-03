@@ -123,6 +123,7 @@ bool qk_ipc_new_endpoint(QkIpc *ipc, uint16_t server_dom, QkHandle *out_ep) {
     QkHandle h = QK_NIL;
     if (!qk_obj_alloc(ipc, QK_OBJ_ENDPOINT, &h)) return false;
     QkObject *o = qk_obj_deref(ipc, h);
+    if (!o) return false;
     o->ep.server_dom = server_dom;
     if (out_ep) *out_ep = h;
     return true;
@@ -132,6 +133,7 @@ bool qk_ipc_new_signal(QkIpc *ipc, uint16_t owner_dom, QkHandle *out_sig) {
     QkHandle h = QK_NIL;
     if (!qk_obj_alloc(ipc, QK_OBJ_SIGNAL, &h)) return false;
     QkObject *o = qk_obj_deref(ipc, h);
+    if (!o) return false;
     o->sig.owner_dom = owner_dom;
     if (out_sig) *out_sig = h;
     return true;
@@ -141,6 +143,7 @@ bool qk_ipc_new_waitset(QkIpc *ipc, uint16_t owner_dom, QkHandle *out_ws) {
     QkHandle h = QK_NIL;
     if (!qk_obj_alloc(ipc, QK_OBJ_WAITSET, &h)) return false;
     QkObject *o = qk_obj_deref(ipc, h);
+    if (!o) return false;
     o->ws.owner_dom = owner_dom;
     if (out_ws) *out_ws = h;
     return true;
