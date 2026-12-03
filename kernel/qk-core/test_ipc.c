@@ -23,9 +23,9 @@ static void env_init(Env *e, enum QkIpcFlaw flaw) {
     qk_ipc_init(&e->ipc, &e->doms, 8, 4); // slots 1, 2, 3
     e->ipc.flaw = flaw;
 
-    qk_ipc_new_endpoint(&e->ipc, 1, &e->ep);
-    qk_ipc_new_signal(&e->ipc, 1, &e->sig);
-    qk_ipc_new_waitset(&e->ipc, 1, &e->ws);
+    qk_ipc_new_endpoint(&e->ipc, &e->ep);
+    qk_ipc_new_signal(&e->ipc, &e->sig);
+    qk_ipc_new_waitset(&e->ipc, &e->ws);
 
     // Server (dom 1): slot 1 = Server EP, slot 2 = WaitSet, slot 3 = free (or Signal)
     qk_ipc_grant_server(&e->ipc, 1, 1, e->ep);
@@ -175,7 +175,7 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
             return false;
         }
         // Server watches endpoint for NoSenders AFTER all senders already died
-        qk_ipc_watch(&e.ipc, 1, 2, 1, 0x77);
+        qk_ipc_watch(&e.ipc, 1, 2, 1, 0x77, false);
         bool got = false;
         uint64_t key = 0;
         qk_ipc_wait(&e.ipc, 1, 2, 0, &got, &key);
@@ -190,7 +190,7 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
         Env e = {};
         env_init(&e, flaw);
         qk_domain_grant(&e.doms, 1, 3, (QkCap){ .kind = QK_CAP_SIGNAL, .target = e.sig });
-        qk_ipc_watch(&e.ipc, 1, 2, 3, 0x55);
+        qk_ipc_watch(&e.ipc, 1, 2, 3, 0x55, false);
 
         // Coalescing: raise twice -> ready_len must stay 1
         qk_ipc_raise(&e.ipc, 0, 2);
@@ -247,7 +247,7 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
     {
         Env e = {};
         env_init(&e, flaw);
-        qk_ipc_watch(&e.ipc, 1, 2, 1, 0x77);
+        qk_ipc_watch(&e.ipc, 1, 2, 1, 0x77, false);
         qk_ipc_close_cap(&e.ipc, 0, 1);
         e.doms.domains[2].life = QK_LIFE_DYING;
         while (qk_ipc_reap(&e.ipc, nullptr)) {}
@@ -255,6 +255,69 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
         QkObject *wso = qk_obj_deref(&e.ipc, e.ws);
         if (e.doms.domains[2].life != QK_LIFE_FREE || epo->ep.senders != 0 || wso->ws.ready_len != 1) {
             *why = "DeathKeepsSenders (teardown path)";
+            return false;
+        }
+    }
+
+    // 8. First come, first served.
+    {
+        Env e = {};
+        env_init(&e, flaw);
+        qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
+        qk_ipc_call(&e.ipc, 2, 1, 2, QK_NO_GIFT);
+        uint16_t from = 9;
+        if (qk_ipc_try_recv(&e.ipc, 1, 1, &from, nullptr, nullptr) != QK_IPC_OK || from != 0) {
+            *why = "LastCallerFirst";
+            return false;
+        }
+        qk_ipc_reply(&e.ipc, 1, 1, 0, QK_NO_GIFT);
+        if (qk_ipc_try_recv(&e.ipc, 1, 1, &from, nullptr, nullptr) != QK_IPC_OK || from != 2 ||
+            qk_ipc_reply(&e.ipc, 1, 1, 0, QK_NO_GIFT) != QK_IPC_OK ||
+            qk_ipc_try_recv(&e.ipc, 1, 1, &from, nullptr, nullptr) != QK_IPC_NOTHING) {
+            *why = "the queue lost or kept a caller";
+            return false;
+        }
+    }
+
+    // 9. A server asleep on a WaitSet is woken by a call arriving.
+    {
+        Env e = {};
+        env_init(&e, flaw);
+        bool got = true;
+        uint64_t key = 0;
+        if (qk_ipc_watch(&e.ipc, 1, 2, 1, 0x33, true) != QK_IPC_OK) {
+            *why = "watching for calls refused";
+            return false;
+        }
+        qk_ipc_wait(&e.ipc, 1, 2, 100, &got, &key);
+        qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
+        if (got || e.ipc.thr[1] != QK_THR_WOKEN) {
+            *why = "CallWakesNobody";
+            return false;
+        }
+        qk_ipc_wait_resume(&e.ipc, 1, &got, &key);
+        if (!got || key != 0x33) {
+            *why = "a call woke the server with the wrong key";
+            return false;
+        }
+    }
+
+    // 10. An object goes with the capability that stands for it, and its slot's next
+    //     occupant is not reachable through what pointed at the old one.
+    {
+        Env e = {};
+        env_init(&e, flaw);
+        qk_ipc_close_cap(&e.ipc, 1, 1);
+        qk_ipc_close_cap(&e.ipc, 1, 2);
+        if (qk_obj_deref(&e.ipc, e.ep) || qk_obj_deref(&e.ipc, e.ws)) {
+            *why = "ObjectNeverFreed";
+            return false;
+        }
+        QkHandle next = {};
+        if (!qk_ipc_new_endpoint(&e.ipc, &next) || next.index != e.ep.index ||
+            !qk_ipc_grant_server(&e.ipc, 1, 1, next) ||
+            qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT) != QK_IPC_GONE) {
+            *why = "an old client capability reached a new endpoint";
             return false;
         }
     }
@@ -302,7 +365,7 @@ static bool test_fixed(const char **why) {
         Env e = {};
         env_init(&e, QK_IFLAW_NONE);
         qk_domain_grant(&e.doms, 1, 3, (QkCap){ .kind = QK_CAP_SIGNAL, .target = e.sig });
-        if (qk_ipc_watch(&e.ipc, 1, 2, 3, 5) != QK_IPC_OK || qk_ipc_watch(&e.ipc, 1, 2, 1, 5) != QK_IPC_BUSY) {
+        if (qk_ipc_watch(&e.ipc, 1, 2, 3, 5, false) != QK_IPC_OK || qk_ipc_watch(&e.ipc, 1, 2, 1, 5, false) != QK_IPC_BUSY) {
             *why = "two members took one key";
             return false;
         }
@@ -312,16 +375,159 @@ static bool test_fixed(const char **why) {
         Env e = {};
         env_init(&e, QK_IFLAW_NONE);
         QkHandle other = {};
-        qk_ipc_new_waitset(&e.ipc, 1, &other);
+        qk_ipc_new_waitset(&e.ipc, &other);
         qk_domain_close_cap(&e.doms, 1, 1, nullptr);
         qk_domain_grant(&e.doms, 1, 1, (QkCap){ .kind = QK_CAP_WAITSET, .target = other });
         qk_domain_grant(&e.doms, 1, 3, (QkCap){ .kind = QK_CAP_SIGNAL, .target = e.sig });
-        qk_ipc_watch(&e.ipc, 1, 1, 3, 9); // the other set watches the signal
+        qk_ipc_watch(&e.ipc, 1, 1, 3, 9, false); // the other set watches the signal
         bool got = true;
         qk_ipc_wait(&e.ipc, 1, 2, 0, &got, nullptr); // and the server sleeps on the first
         qk_ipc_raise(&e.ipc, 0, 2);
         if (got || e.ipc.thr[1] != QK_THR_PARKED) {
             *why = "a waiter was woken by a WaitSet it wasn't sleeping on";
+            return false;
+        }
+    }
+    // A server capability can be given away: the endpoint is served by whoever holds
+    // it, and outlives the domain that gave it.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        QkHandle ep2 = {};
+        qk_ipc_new_endpoint(&e.ipc, &ep2);
+        qk_ipc_grant_server(&e.ipc, 2, 2, ep2);
+        qk_ipc_close_cap(&e.ipc, 1, 2);
+        qk_ipc_grant_client(&e.ipc, 1, 2, ep2, 0);
+        uint32_t at = QK_NO_GIFT;
+        uint16_t from = 9;
+        if (qk_ipc_call(&e.ipc, 1, 2, 0, 1) != QK_IPC_OK ||
+            qk_ipc_try_recv(&e.ipc, 2, 2, nullptr, nullptr, &at) != QK_IPC_OK || at != 3 ||
+            qk_ipc_reply(&e.ipc, 2, 2, 0, QK_NO_GIFT) != QK_IPC_OK) {
+            *why = "a server capability could not be given";
+            return false;
+        }
+        qk_ipc_call_returned(&e.ipc, 1, nullptr, nullptr, nullptr);
+        if (qk_ipc_call(&e.ipc, 0, 1, 7, QK_NO_GIFT) != QK_IPC_OK ||
+            qk_ipc_try_recv(&e.ipc, 1, 1, nullptr, nullptr, nullptr) != QK_IPC_BAD_CAP ||
+            qk_ipc_try_recv(&e.ipc, 2, at, &from, nullptr, nullptr) != QK_IPC_OK || from != 0) {
+            *why = "a given endpoint was not served by its new holder";
+            return false;
+        }
+        e.doms.domains[1].life = QK_LIFE_DYING;
+        while (qk_ipc_reap(&e.ipc, nullptr)) {}
+        if (e.ipc.thr[0] != QK_THR_CALLING || qk_ipc_reply(&e.ipc, 2, at, 0, QK_NO_GIFT) != QK_IPC_OK ||
+            e.ipc.thr[0] != QK_THR_ANSWERED_OK) {
+            *why = "a given endpoint died with the domain that gave it";
+            return false;
+        }
+    }
+    // A WaitSet wakes whoever sleeps on it, not whoever it was made for.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        QkCap wsc = {};
+        qk_domain_close_cap(&e.doms, 1, 2, &wsc);
+        qk_domain_grant(&e.doms, 2, 2, wsc);
+        qk_domain_grant(&e.doms, 2, 3, (QkCap){ .kind = QK_CAP_SIGNAL, .target = e.sig });
+        bool got = true;
+        qk_ipc_watch(&e.ipc, 2, 2, 3, 4, false);
+        qk_ipc_wait(&e.ipc, 2, 2, 100, &got, nullptr);
+        qk_ipc_raise(&e.ipc, 0, 2);
+        if (e.ipc.thr[2] != QK_THR_WOKEN || e.ipc.thr[1] != QK_THR_IDLE) {
+            *why = "a moved WaitSet did not wake its new holder";
+            return false;
+        }
+    }
+    // A source tells one watcher, and calls already waiting count when the watch is set.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        QkHandle other = {};
+        qk_ipc_new_waitset(&e.ipc, &other);
+        qk_domain_grant(&e.doms, 1, 3, (QkCap){ .kind = QK_CAP_WAITSET, .target = other });
+        bool got = false;
+        uint64_t key = 0;
+        qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
+        if (qk_ipc_watch(&e.ipc, 1, 2, 1, 6, true) != QK_IPC_OK || qk_ipc_watch(&e.ipc, 1, 3, 1, 7, true) != QK_IPC_BUSY ||
+            qk_ipc_wait(&e.ipc, 1, 2, 0, &got, &key) != QK_IPC_OK || !got || key != 6) {
+            *why = "a watch for calls missed one waiting, or a source took two watchers";
+            return false;
+        }
+        // Unwatching frees the source for another watcher.
+        if (qk_ipc_unwatch(&e.ipc, 1, 2, 6) != QK_IPC_OK || qk_ipc_watch(&e.ipc, 1, 3, 1, 7, true) != QK_IPC_OK) {
+            *why = "an unwatched source stayed taken";
+            return false;
+        }
+    }
+    // An endpoint has one server capability, and none means no calls.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        QkHandle ep2 = {};
+        qk_ipc_new_endpoint(&e.ipc, &ep2);
+        qk_ipc_grant_client(&e.ipc, 0, 3, ep2, 0);
+        if (qk_ipc_call(&e.ipc, 0, 3, 1, QK_NO_GIFT) != QK_IPC_GONE || qk_ipc_grant_server(&e.ipc, 2, 2, e.ep)) {
+            *why = "an endpoint took a call with no server, or a second server";
+            return false;
+        }
+    }
+    // An endpoint ending takes its watches with it.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        qk_ipc_watch(&e.ipc, 1, 2, 1, 6, true);
+        qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
+        qk_ipc_close_cap(&e.ipc, 1, 1);
+        QkObject *wso = qk_obj_deref(&e.ipc, e.ws);
+        if (wso->ws.ready_len != 0 || wso->ws.members[0].kind != QK_WATCH_NONE) {
+            *why = "a WaitSet kept watching an endpoint that ended";
+            return false;
+        }
+    }
+    // A caller dying in the queue leaves it whole for those before and after.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
+        qk_ipc_call(&e.ipc, 2, 1, 2, QK_NO_GIFT);
+        e.doms.domains[2].life = QK_LIFE_DYING;
+        while (qk_ipc_reap(&e.ipc, nullptr)) {}
+        QkHandle again = {};
+        qk_domains_create(&e.doms, 0, 1, &again);
+        qk_ipc_grant_client(&e.ipc, 2, 1, e.ep, 0);
+        qk_ipc_call(&e.ipc, 2, 1, 3, QK_NO_GIFT);
+        uint16_t from = 9;
+        uint64_t arg = 0;
+        bool first = qk_ipc_try_recv(&e.ipc, 1, 1, &from, &arg, nullptr) == QK_IPC_OK && from == 0 && arg == 1;
+        qk_ipc_reply(&e.ipc, 1, 1, 0, QK_NO_GIFT);
+        bool second = qk_ipc_try_recv(&e.ipc, 1, 1, &from, &arg, nullptr) == QK_IPC_OK && from == 2 && arg == 3;
+        qk_ipc_reply(&e.ipc, 1, 1, 0, QK_NO_GIFT);
+        if (!first || !second || qk_ipc_try_recv(&e.ipc, 1, 1, &from, &arg, nullptr) != QK_IPC_NOTHING) {
+            *why = "a caller's death broke the queue";
+            return false;
+        }
+    }
+    // The same, with nobody queued after.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        qk_ipc_call(&e.ipc, 2, 1, 2, QK_NO_GIFT);
+        e.doms.domains[2].life = QK_LIFE_DYING;
+        while (qk_ipc_reap(&e.ipc, nullptr)) {}
+        if (qk_ipc_try_recv(&e.ipc, 1, 1, nullptr, nullptr, nullptr) != QK_IPC_NOTHING) {
+            *why = "a dead caller's call was delivered";
+            return false;
+        }
+    }
+    // A slot at its last generation is never given out again.
+    {
+        Env e = {};
+        env_init(&e, QK_IFLAW_NONE);
+        for (size_t i = 0; i < e.ipc.cap_objs; ++i) {
+            if (e.ipc.objs[i].kind == QK_OBJ_FREE) e.ipc.objs[i].gen = QK_GEN_LAST;
+        }
+        if (qk_obj_alloc(&e.ipc, QK_OBJ_SIGNAL, nullptr)) {
+            *why = "a retired object slot was reused";
             return false;
         }
     }
@@ -368,6 +574,9 @@ int main(void) {
         { QK_IFLAW_IN_FLIGHT_NOT_COUNTED, "InFlightNotCounted" },
         { QK_IFLAW_DEATH_KEEPS_SENDERS, "DeathKeepsSenders" },
         { QK_IFLAW_WATCH_MISSES_PAST, "WatchMissesPast" },
+        { QK_IFLAW_LAST_CALLER_FIRST, "LastCallerFirst" },
+        { QK_IFLAW_CALL_WAKES_NOBODY, "CallWakesNobody" },
+        { QK_IFLAW_OBJECT_NEVER_FREED, "ObjectNeverFreed" },
     };
     for (size_t i = 0; i < sizeof(FLAWS) / sizeof(FLAWS[0]); ++i) {
         if (test_scenario(FLAWS[i].f, &why)) {
@@ -375,6 +584,6 @@ int main(void) {
             return 1;
         }
     }
-    printf("ipc checker: all 14 of 14 seeded flaws caught\n");
+    printf("ipc checker: all 17 of 17 seeded flaws caught\n");
     return 0;
 }

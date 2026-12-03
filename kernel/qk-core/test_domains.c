@@ -209,7 +209,7 @@ static bool run_checker(enum QkDomFlaw flaw, const char **out_err, size_t *out_s
                         seen_insert(&sn, &ns);
                     }
                     nxt = base;
-                    QkHandle stale = { target, (uint16_t)(base.domains[target].generation + 1u) };
+                    QkHandle stale = { target, base.domains[target].generation + 1u };
                     if (qk_domains_kill(&nxt, stale, by) == QK_DOM_OK) {
                         viol = "stale generation killed domain";
                         break;
@@ -246,10 +246,23 @@ static bool run_checker(enum QkDomFlaw flaw, const char **out_err, size_t *out_s
     return viol == nullptr && !incomplete;
 }
 
+// The state space leaves generations out, so their end is checked here: a slot at
+// its last generation must not be given a new occupant under an old one's number.
+static bool generations_end(enum QkDomFlaw flaw) {
+    QkDomainTable t = {};
+    qk_domains_init(&t, 2, 0, 4);
+    t.flaw = flaw;
+    t.domains[1].generation = QK_GEN_LAST;
+    QkHandle h = {};
+    return qk_domains_create(&t, 0, 1, &h) == QK_DOM_EXHAUSTED;
+}
+
+static bool run_checker_all(enum QkDomFlaw flaw, const char **out_err, size_t *out_states);
+
 int main(void) {
     const char *err = nullptr;
     size_t states = 0;
-    if (!run_checker(QK_DFLAW_NONE, &err, &states)) {
+    if (!run_checker_all(QK_DFLAW_NONE, &err, &states)) {
         fprintf(stderr, "domains checker FAIL on clean model: %s (%zu states)\n", err, states);
         return 1;
     }
@@ -267,13 +280,23 @@ int main(void) {
         { QK_DFLAW_NO_GENERATION, "NoGeneration" },
         { QK_DFLAW_UNPIN_KEEPS_CHARGE, "UnpinKeepsCharge" },
         { QK_DFLAW_ANYONE_KILLS, "AnyoneKills" },
+        { QK_DFLAW_GENERATION_WRAPS, "GenerationWraps" },
     };
     for (size_t i = 0; i < sizeof(FLAWS) / sizeof(FLAWS[0]); ++i) {
-        if (run_checker(FLAWS[i].f, &err, &states)) {
+        if (run_checker_all(FLAWS[i].f, &err, &states)) {
             fprintf(stderr, "domains checker FAIL: missed seeded flaw %s!\n", FLAWS[i].name);
             return 1;
         }
     }
-    printf("domains checker: all 8 of 8 seeded flaws caught\n");
+    printf("domains checker: all 9 of 9 seeded flaws caught\n");
     return 0;
+}
+
+static bool run_checker_all(enum QkDomFlaw flaw, const char **out_err, size_t *out_states) {
+    if (!generations_end(flaw)) {
+        *out_err = "a retired slot was reused";
+        *out_states = 0;
+        return false;
+    }
+    return run_checker(flaw, out_err, out_states);
 }

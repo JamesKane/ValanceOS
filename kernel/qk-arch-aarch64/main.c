@@ -394,7 +394,8 @@ uint64_t el0_trap(void) {
         }
         break;
     case QK_CALL_WS_WATCH:
-        if (qk_ipc_watch(&g_ipc, g_cur_dom, (uint32_t)call.a, (uint32_t)call.b, call.c) == QK_IPC_OK) {
+        if (qk_ipc_watch(&g_ipc, g_cur_dom, (uint32_t)call.a, (uint32_t)call.b & ~QK_WATCH_CALLS, call.c,
+                         ((uint32_t)call.b & QK_WATCH_CALLS) != 0) == QK_IPC_OK) {
             result = 0;
         }
         break;
@@ -739,15 +740,7 @@ static bool expire_waits(uint64_t now) {
     // Create kernel Endpoint objects for MANIFEST.endpoints.
     QkHandle ep_handles[QK_MAX_OBJECTS];
     for (size_t e = 0; e < MANIFEST.endpoints_len; ++e) {
-        uint16_t srv = QK_ROOT_DOMAIN;
-        for (size_t gi = 0; gi < MANIFEST.grants_len; ++gi) {
-            if (MANIFEST.grants[gi].what.kind == MAN_WHAT_SERVER &&
-                MANIFEST.grants[gi].what.server == (uint16_t)e) {
-                srv = MANIFEST.grants[gi].domain;
-                break;
-            }
-        }
-        if (!qk_ipc_new_endpoint(&g_ipc, srv, &ep_handles[e])) die("endpoint alloc failed");
+        if (!qk_ipc_new_endpoint(&g_ipc, &ep_handles[e])) die("endpoint alloc failed");
     }
 
     // Install MANIFEST.grants into each domain's capability table.

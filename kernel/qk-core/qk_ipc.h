@@ -44,26 +44,41 @@ enum QkWatchKind : uint8_t {
     QK_WATCH_ENDPOINT_CALL,
 };
 
+static constexpr uint16_t QK_NO_DOM = UINT16_MAX;
+
 typedef struct {
     bool active;
     uint16_t from;
-    uint16_t gen;
+    uint32_t gen;
     uint64_t arg;
     bool has_gift;
     uint32_t gift_slot;
 } QkCallMsg;
 
+// Who to tell when a source fires: one member of one WaitSet. A source has one
+// watcher for each thing it can report, so firing is a single step.
 typedef struct {
-    uint16_t server_dom;
+    bool on;
+    uint8_t member;
+    QkHandle ws;
+} QkWatchRef;
+
+// An Endpoint has no owner. Whoever holds its one server capability serves it, and it
+// ends when that capability does. Callers wait in a first-come queue threaded through
+// the per-domain links in QkIpc: a domain makes one call at a time.
+typedef struct {
+    bool has_server;
     uint32_t senders;
     bool noticed_no_senders;
-    bool server_gone; // The server cap was closed or died with its holder: every call is refused.
     QkCallMsg active;
-    QkCallMsg queue[QK_MAX_DOMAINS];
+    uint16_t q_head;
+    uint16_t q_tail;
+    QkWatchRef on_call;
+    QkWatchRef on_no_senders;
 } QkEndpointObj;
 
 typedef struct {
-    uint16_t owner_dom;
+    QkWatchRef on_raise;
 } QkSignalObj;
 
 typedef struct {
@@ -73,8 +88,9 @@ typedef struct {
     bool queued;
 } QkWsMember;
 
+// A WaitSet has no owner either: it wakes whoever is asleep on it.
 typedef struct {
-    uint16_t owner_dom;
+    uint16_t waiter;
     QkWsMember members[QK_WS_MAX_MEMBERS];
     uint64_t ready[QK_WS_MAX_READY];
     size_t ready_len;
@@ -82,7 +98,7 @@ typedef struct {
 
 typedef struct {
     enum QkObjKind kind;
-    uint16_t gen;
+    uint32_t gen;
     union {
         QkEndpointObj ep;
         QkSignalObj sig;
@@ -107,6 +123,9 @@ enum QkIpcFlaw : uint8_t {
     QK_IFLAW_IN_FLIGHT_NOT_COUNTED,
     QK_IFLAW_DEATH_KEEPS_SENDERS,
     QK_IFLAW_WATCH_MISSES_PAST,
+    QK_IFLAW_LAST_CALLER_FIRST,
+    QK_IFLAW_CALL_WAKES_NOBODY,
+    QK_IFLAW_OBJECT_NEVER_FREED,
 };
 #endif
 
@@ -120,6 +139,11 @@ typedef struct {
     uint32_t thr_gift_slot[QK_MAX_DOMAINS];
     uint64_t thr_deadline[QK_MAX_DOMAINS];
     QkHandle thr_waitset[QK_MAX_DOMAINS];
+    // A queued call lives with its caller, linked to its neighbours in the queue.
+    QkCallMsg call[QK_MAX_DOMAINS];
+    QkHandle call_ep[QK_MAX_DOMAINS];
+    uint16_t q_next[QK_MAX_DOMAINS];
+    uint16_t q_prev[QK_MAX_DOMAINS];
     bool swept[QK_MAX_DOMAINS]; // qk_ipc_domain_died has run for this dying domain.
 #ifdef QK_CHECK_FLAWS
     enum QkIpcFlaw flaw;
@@ -134,9 +158,12 @@ bool qk_obj_alloc(QkIpc *ipc, enum QkObjKind kind, QkHandle *out);
 QkObject *qk_obj_deref(QkIpc *ipc, QkHandle h);
 void qk_obj_free(QkIpc *ipc, QkHandle h);
 
-bool qk_ipc_new_endpoint(QkIpc *ipc, uint16_t server_dom, QkHandle *out_ep);
-bool qk_ipc_new_signal(QkIpc *ipc, uint16_t owner_dom, QkHandle *out_sig);
-bool qk_ipc_new_waitset(QkIpc *ipc, uint16_t owner_dom, QkHandle *out_ws);
+// An object lives as long as the capability that stands for it: an Endpoint's server
+// capability, a Signal's, a WaitSet's. Closing that one, or its holder dying, frees
+// the object, and capabilities that only refer to it (client, raiser) go stale.
+bool qk_ipc_new_endpoint(QkIpc *ipc, QkHandle *out_ep);
+bool qk_ipc_new_signal(QkIpc *ipc, QkHandle *out_sig);
+bool qk_ipc_new_waitset(QkIpc *ipc, QkHandle *out_ws);
 bool qk_ipc_grant_client(QkIpc *ipc, uint16_t dom, uint32_t slot, QkHandle ep, uint64_t badge);
 bool qk_ipc_grant_server(QkIpc *ipc, uint16_t dom, uint32_t slot, QkHandle ep);
 
@@ -154,7 +181,10 @@ void qk_ipc_domain_died(QkIpc *ipc, uint16_t dom);
 // qk_domains_advance free the slot. Use this in place of qk_domains_advance.
 bool qk_ipc_reap(QkIpc *ipc, uint16_t *out_finished);
 
-enum QkIpcErr qk_ipc_watch(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint32_t src_slot, uint64_t key);
+// Watches a Signal for raises, or with a server capability an Endpoint: for calls
+// arriving if `calls`, otherwise for its last sender going. A wake is an edge: take
+// with try_recv until there is nothing.
+enum QkIpcErr qk_ipc_watch(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint32_t src_slot, uint64_t key, bool calls);
 enum QkIpcErr qk_ipc_unwatch(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint64_t key);
 enum QkIpcErr qk_ipc_raise(QkIpc *ipc, uint16_t dom, uint32_t raiser_slot);
 enum QkIpcErr qk_ipc_wait(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint64_t deadline, bool *out_got, uint64_t *out_key);

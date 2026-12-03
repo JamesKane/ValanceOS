@@ -43,16 +43,18 @@ enum QkDomErr qk_domains_create(QkDomainTable *t, uint16_t parent, uint32_t gran
     if (t->domains[parent].budget < grant) return QK_DOM_BUDGET;
     size_t slot = t->cap_domains;
     for (size_t s = 0; s < t->cap_domains; ++s) {
-        if (t->domains[s].life == QK_LIFE_FREE) {
-            slot = s;
-            break;
-        }
+        if (t->domains[s].life != QK_LIFE_FREE) continue;
+        // A slot whose generation has run out is retired: one more and an old handle
+        // would name the new occupant.
+        if (t->domains[s].generation == QK_GEN_LAST && !DFLAW(t, QK_DFLAW_GENERATION_WRAPS)) continue;
+        slot = s;
+        break;
     }
     if (slot == t->cap_domains) return QK_DOM_EXHAUSTED;
     if (!DFLAW(t, QK_DFLAW_FREE_CHILD)) {
         t->domains[parent].budget -= grant;
     }
-    uint16_t gen = (uint16_t)(t->domains[slot].generation + 1u);
+    uint32_t gen = t->domains[slot].generation + 1u;
     t->domains[slot] = (QkDomain){
         .life = QK_LIFE_ALIVE,
         .parent = parent,
@@ -123,7 +125,7 @@ static void finish_domain(QkDomainTable *t, uint16_t d) {
         }
     }
     t->domains[parent].budget += t->domains[d].budget;
-    uint16_t gen = t->domains[d].generation;
+    uint32_t gen = t->domains[d].generation;
     t->domains[d] = (QkDomain){ .life = QK_LIFE_FREE, .parent = QK_ROOT_DOMAIN, .generation = gen };
 }
 

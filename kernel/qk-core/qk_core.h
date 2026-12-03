@@ -117,10 +117,14 @@ bool qk_queue_next(QkQueue *q, size_t *out_id);
 
 // ---- Generational handles & capability slots -------------------------------
 
+// A slot and the generation of what lives there. A generation only goes up, and a
+// slot whose generation has run out is retired, so an old handle never comes true again.
 typedef struct {
     uint16_t index;
-    uint16_t gen;
+    uint32_t gen;
 } QkHandle;
+
+static constexpr uint32_t QK_GEN_LAST = UINT32_MAX;
 
 static constexpr QkHandle QK_NIL = { UINT16_MAX, 0 };
 
@@ -144,6 +148,10 @@ enum QkCapKind : uint8_t {
 };
 
 static constexpr uint16_t QK_CAP_FLAG_SPAWN = 1u << 0;
+
+// With a server capability as the source of a watch, this bit in the source slot asks
+// for calls arriving. Without it the watch is for the last sender going.
+static constexpr uint32_t QK_WATCH_CALLS = 1u << 31;
 
 typedef struct {
     enum QkCapKind kind;
@@ -187,13 +195,14 @@ enum QkDomFlaw : uint8_t {
     QK_DFLAW_NO_GENERATION,
     QK_DFLAW_UNPIN_KEEPS_CHARGE,
     QK_DFLAW_ANYONE_KILLS,
+    QK_DFLAW_GENERATION_WRAPS,
 };
 #endif
 
 typedef struct {
     enum QkLife life;
     uint16_t parent;
-    uint16_t generation;
+    uint32_t generation;
     uint32_t budget;
     uint32_t objects;
     uint8_t reserved_slots;
