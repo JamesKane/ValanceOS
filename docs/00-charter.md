@@ -72,9 +72,10 @@ Numbered so that other documents can cite them.
 | Target | Role | Evidence behind it |
 |---|---|---|
 | QEMU `virt` (aarch64) | First boot, CI | qOS plan; CDS §22 |
+| QEMU `virt` (riscv64) | Second ISA, which keeps the kernel's architecture seam honest (V-37) | Boots and passes its tests (`kernel/09`) |
 | CIX Sky1 (Orange Pi 6 Plus) | Reference board | VectraOS measured notes; `chinese-wall` specs |
 | Qualcomm SC8280XP (Radxa Dragon Q8B) | Second board | AbyssBSD measured notes |
-| SpacemiT K3 (BPI-SM10) | RISC-V, paper only so far | Board on order. No device wall as shipped (qOS 05) |
+| SpacemiT K3 (BPI-SM10) | RISC-V board, paper only so far | Board on order. No device wall as shipped (qOS 05) |
 
 There is no x86-64 target, because qOS has no `qk-arch` for it. The consequence is in V-4.
 

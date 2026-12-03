@@ -2,15 +2,15 @@
 
 An operating system written in modern C23, built around capabilities from the silicon to the desktop. It merges qOS's kernel and driver model with the Capability Display System, and adds what lies between them.
 
-**Status:** early C23 implementation. The UEFI bootloader, boot image tools, `machc`, `lib/vcore` state machines, and the first AArch64 kernel (`qk-core` + `qk-arch-aarch64`) build with a plain `Makefile` and pass their host and QEMU tests (`make test`, `make test-boot`, `make test-kernel`). Nothing has run on bare-metal hardware yet.
+**Status:** early C23 implementation. The UEFI bootloader, boot image tools, `machc`, `lib/vcore` state machines, and the first kernel (`qk-core`, with backends for AArch64 and RISC-V 64) build with a plain `Makefile` and pass their host and QEMU tests (`make test`, then `make test-boot` and `make test-kernel`, each with a `-rv64` twin). Nothing has run on bare-metal hardware yet.
 
 ## Read in this order
 
 | | Document | What it is | State |
 |---|---|---|---|
 | 00 | [Charter](docs/00-charter.md) | Decisions, principles, how to read the rest | Draft 2 |
-| 01 | [Architecture](docs/01-architecture.md) | The whole system, and where the sources conflict | Draft 0 |
-| 02 | [Kernel contract](docs/02-kernel-contract.md) | What we need from the kernel, the merge audit, and what's next | Draft 1 |
+| 01 | [Architecture](docs/01-architecture.md) | The whole system, and where the sources conflict | Draft 1 |
+| 02 | [Kernel contract](docs/02-kernel-contract.md) | What we need from the kernel, the merge audit, and what's next | Draft 2 |
 | 03 | [Core library](docs/03-core-library.md) | `vcore`, rejecting C's PDP-11 heritage | Draft 0 |
 | 04 | [POSIX shim](docs/04-posix-shim.md) | Retired: there is no POSIX layer. Kept for its measurement and its clause numbers | Retired |
 | 05 | [Storage](docs/05-storage.md) | The Store: a flash-first file system | Draft 0 |
@@ -21,7 +21,7 @@ An operating system written in modern C23, built around capabilities from the si
 | 10 | [Dependency policy](docs/10-dependency-policy.md) | Third-party C dependency rules, made checkable | Draft 1 |
 | 11 | [Display system](docs/11-display-system.md) | CDS: the desktop shell | Draft 0.4 |
 | 12 | [Toolchain](docs/12-toolchain.md) | Building Valance in C23, and the native C toolchain that replaces any POSIX layer | Draft 2 |
-| 13 | [Roadmap](docs/13-roadmap.md) | Order of work, and acceptance criteria | Draft 0 |
+| 13 | [Roadmap](docs/13-roadmap.md) | Order of work, and acceptance criteria | Draft 1 |
 | 14 | [Open decisions](docs/14-decisions.md) | What's undecided, each with a recommendation | Live |
 
 Kernel design: [`docs/kernel/`](docs/kernel/README.md), with the code it describes in `experiments/`, `machine/` and `tools/`.

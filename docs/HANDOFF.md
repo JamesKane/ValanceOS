@@ -1,21 +1,23 @@
 # Handoff
 
-Written 2026-12-03, at commit `d8c6445` (capabilities as the only authority). Read this
+Written 2026-12-03, at commit `304ecf9`. Read this
 first, then `docs/kernel/09-qk.md`. This describes one moment: if it disagrees with the
 code or `git log`, they win.
 
 ## Where it stands
 
 Valance OS merges the qOS kernel design with CDS, implemented in modern C23 (`-std=c23`,
-V-27). There's no remote, so nothing has been pushed.
+V-27). `origin` is on GitHub. When this was written, local `main` was ahead of it: check
+`git status` rather than assume anything is pushed.
 
 | Piece | State |
 |---|---|
 | `lib/vcore`: wire, deposits, session state machine, timers | Tested on host (`make test`) |
 | `tools/machc`, `machine/`: Sky1, virt, K3, Q8B descriptions | Sky1 and virt complete, emitting C23 manifests. Q8B and K3 unfinished |
-| `runtime/bootimage`, `runtime/handoff`, `runtime/manifest`, `boot/loader` | Boots on real UEFI firmware under QEMU (`make test-boot`) |
+| `runtime/bootimage`, `runtime/handoff`, `runtime/manifest`, `boot/loader` | Boots on real UEFI firmware under QEMU, AArch64 and RISC-V 64 (`make test-boot`, `make test-boot-rv64`) |
 | `kernel/qk-core`: frames, tables, loader, run queue, domains, IPC, leases | Tested on host, with seeded flaws |
 | `kernel/qk-arch-aarch64` | Runs 31 EL0 programs under QEMU, most of them hostile (`make test-kernel`) |
+| `kernel/qk-arch-riscv64` | Runs 29 U-mode programs under QEMU (`make test-kernel-rv64`). Added to hold the architecture seam, `qk-core/qk_arch.h` (V-37) |
 
 The object graph is in (`9eb4da6`): domains with budgets and kill, calls with gifts,
 Signals, WaitSets, and leases. The kernel has run on no board. `kernel/09` lists every gap.
@@ -27,6 +29,10 @@ Since the rewrite the tree was reviewed end to end. What that changed, in order:
 - `6a61557` to `178a5d4`: defects found in review, in the kernel's teardown and waits,
   `manifest_validate`, `vcore`, `machc` and `vimage`.
 - `f243fe7`, `d8c6445`: the capability model below (V-28).
+- `aa7f6ce`: no POSIX layer and no Mesa (V-29, V-31, V-35).
+- `e468749` to `588ab32`: RISC-V 64 and the architecture seam (V-37), then review fixes.
+- `e6b8a27` to `304ecf9`: sanitizer and QEMU exit fixes, and self-tests, seeded flaws and
+  debug hooks taken out of release kernels.
 
 ## Check it still works
 
@@ -35,10 +41,13 @@ From the repository root, before changing anything:
     make test          # host tests, the three checkers, machc's descriptions, format-check
     make test-boot     # python3 -I boot/run.py -> wrong: 0
     make test-kernel   # python3 -I kernel/run.py -> wrong: 0 at EL1, EL2 with and without VHE
+    make test-boot-rv64    # -> wrong: 0
+    make test-kernel-rv64  # -> wrong: 0 in S-mode
 
-**Measured** at `d8c6445`, all passing: domains 9 of 9 seeded flaws, IPC 17 of 17, leases
+**Measured** at `304ecf9`, all five passing: domains 9 of 9 seeded flaws, IPC 17 of 17, leases
 17 of 17, `machc` 43 descriptions refused for the right reason plus 10 malformed and 1
-sound. The firmware is `/usr/share/edk2/aarch64/QEMU_EFI.fd`.
+sound. The firmware is `/usr/share/edk2/aarch64/QEMU_EFI.fd`, and for RISC-V
+`/usr/share/edk2/riscv/RISCV_VIRT_CODE.qcow2` with its `VARS` file.
 
 `make tidy` runs `clang-tidy` and isn't part of `make test`: it reports 33 warnings, none
 looked at one by one. `make compdb` rewrites `compile_commands.json` for `clangd`. Use
@@ -66,6 +75,11 @@ from a Swift toolchain.
 ## Next
 
 **Recommended order.** Nobody has decided this, so change it if reading the code says so.
+
+Against the roadmap, M2's boot item is done and M1 has met none of its exit criteria
+(AC-18, AC-20, AC-27). The recommendation from that comparison: do item 1 below, then a C
+checker for `session.c`, then the Store's commit core with its checker (AC-18), and only
+then items 2 to 4. The list below is the kernel's own order.
 
 1. **Make `test_ipc.c` a state-space checker again.** The Rust one searched; this one runs
    scripted scenarios, so it only finds what somebody thought of. `test_lease.c` is the
@@ -134,13 +148,16 @@ All are in `docs/14-decisions.md`.
 - **WaitSet wakes are edges.** Take with `try_recv` until there is nothing.
 - **Close a dying domain's capabilities before its table is wiped.** `qk_ipc_reap` does
   both in order. Calling `qk_domains_advance` alone loses the sender counts.
-- **Update `WANT` in `kernel/run.py` and `machine/virt.mach` together** when adding a
+- **Update both `WANT` lists in `kernel/run.py`, `machine/virt.mach` and
+  `machine/virt_rv64.mach` together** when adding a
   probe. Numbers in `user/probe/probe.c`'s `unknown_call` list must stay unused calls.
 - **gcc here has no libasan.** Sanitizer runs use `/usr/bin/clang`, and `vcore`'s limits
   test needs `ASAN_OPTIONS=allocator_may_return_null=1`.
 
 ## Known soft spots
 
+- RISC-V has no `WFI` probe, and its timebase is a constant 10 MHz in `arch.c`.
+- Nothing searches `session.c`'s state space: `experiments/session` checked the Rust.
 - **`docs/evidence/kernel/mutants.py` is stale.** It edits Rust files that are gone, so
   the 75 of 80 it once measured says nothing about the C. Port it or retire it.
 - Not exercised by any test: wait deadlines, root's wakeups at exit, the floor check at

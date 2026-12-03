@@ -10,6 +10,8 @@ and checks everything below.
 
 ## At entry
 
+On AArch64. RISC-V 64 follows.
+
 | | |
 |---|---|
 | `x0` | The handoff's physical address. Every other register is undefined |
@@ -23,6 +25,18 @@ and checks everything below.
 
 **With the MMU off, memory behaves as Device.** An unaligned access faults, so the
 kernel's first code has to be built for strict alignment. `aarch64-unknown-none` is.
+
+On RISC-V 64 (V-37) the same loader and format are used:
+
+| | |
+|---|---|
+| `a0` | The handoff's physical address |
+| Level | S-mode, and the handoff says 1 |
+| Translation | Off: `satp` is zero |
+| Interrupts | Off: `sstatus.SIE` and `sie` are clear |
+| Stack | As above |
+| Entropy | `EFI_RNG_PROTOCOL` and the counter. The loader reads no CPU random source |
+| Cleaned to memory | Nothing: the loader only fences. Unverified on hardware |
 
 ## What's in it
 
@@ -49,6 +63,8 @@ few lines, and a bad handoff is otherwise a mystery. The loader checks the bundl
 digest before leaving, because after `ExitBootServices` it has nobody to tell.
 
 ## Measured
+
+The table and the mutants below are AArch64's. `make test-boot-rv64` boots the RISC-V loader, and passed on 2026-12-03 at `304ecf9`.
 
 | Boot, on real firmware | Result |
 |---|---|

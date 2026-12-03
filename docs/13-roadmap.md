@@ -1,13 +1,13 @@
 # 13. Roadmap
 
-Status: draft 1, 2026-12-03. M5 and the acceptance criteria are updated for O-5 as revised: no POSIX layer, a native toolchain. An order of work, without dates. Effort isn't estimated, because nothing has been built that could calibrate it.
+Status: draft 1, 2026-12-03. M5 and the acceptance criteria are updated for O-5 as revised: no POSIX layer, a native toolchain. M1, M2 and AC-27 are updated for the move to C23 (V-27) and the RISC-V 64 port (V-37). An order of work, without dates. Effort isn't estimated, because nothing has been built that could calibrate it.
 
 ## Ordering principles
 
 1. **Risks first.** Reach the things most likely to break the design while it can still change: pools (AC-15), the Scene Core and Renderer hop (AC-2), the commit protocol, real hardware. CDS §22: the field's largest failures came from deferring the GPU.
-2. **Host first.** Build logic behind traits, test it on Linux, and boot it later. This is how `qk-core` and `sys/tcp` work, and most of M1 doesn't wait for a kernel.
+2. **Host first.** Put logic behind a seam, such as a struct of operations (A.18), test it on Linux, and boot it later. This is how `qk-core` and `vcore` work, and most of M1 doesn't wait for a kernel.
 3. **Text before pixels, pixels before GPU.** Each gives a usable system at every step, and each is a fallback for the next.
-4. **Don't wait for qOS.** Everything in M1 needs only `vcore`'s interface and a fake kernel, as `sim_hw.rs` shows.
+4. **Don't wait for the kernel.** Everything in M1 needs only `vcore`'s interface and a fake kernel, as `experiments/shape/sim_hw.rs` showed in Rust. In C, `test_vcore.c` so far fakes only a pair of rings in memory.
 
 ## Dependency sketch
 
@@ -34,12 +34,14 @@ This set of documents, then the merge.
 
 No kernel required. Everything runs on Linux under `make test`.
 
+**Where it stands (2026-12-03, at `304ecf9`):** the `vcore` state machines and `machc` for Sky1 and `virt` are in C23 and tested. The session checker, `rc`, the Store core, `netd`, `vaudit` and the compiler count aren't started in C, so none of AC-18, AC-20 and AC-27 passes. `experiments/session` checked the Rust `vcore`, which is gone.
+
 - `vcore` state machines (`wire`, `deposits`, `session`, `timers`) with host unit tests.
 - Session protocol with C23 wire headers and a state-machine checker.
 - `rc` as a language.
 - Store core: segments, tree, commit, with the commit checker (AC-18), device simulator and fuzzer.
-- `netd` core: lift `sys/tcp`, simulated network (AC-20).
-- `vaudit` (AC-27).
+- `netd` core: port AbyssBSD-Rust's `sys/tcp` to C23, with its simulated network (AC-20, [06](06-network.md)).
+- `vaudit` (AC-27). X.1 to X.7 and X.16 in [10](10-dependency-policy.md) still count crates, and need restating for C first.
 - `machc`: the rest of Sky1's description, then the kernel manifest (`kernel/06`).
 - The native toolchain may start here: it is a host-testable program (T.21), and the count of what the tree asks of a compiler ([12](12-toolchain.md), "Open") needs no kernel.
 
@@ -47,7 +49,7 @@ No kernel required. Everything runs on Linux under `make test`.
 
 ### M2: QEMU boot
 
-- `qk-core` and `qk-arch` boot on QEMU `virt`, from qOS's plan.
+- `qk-core` and its `qk-arch` backends boot on QEMU `virt`, AArch64 and RISC-V 64 (V-37). **Done** as a slice of `qk-core` ([kernel/09](kernel/09-qk.md)). The rest of this list isn't started.
 - Root supervisor, spawn, namespaces, notes.
 - `rc` on the serial console (R.24).
 - `debugd` (T.10): debug from the host from here on.
@@ -78,7 +80,7 @@ There is no hosted personality to build (O-5). This milestone is the toolchain o
 - Compiler, assembler, linker and librarian for AArch64, on the host first (T.21), with the self-build fixed point (T.26).
 - Support library, once V-30 is ruled.
 - The same tools running on Valance in QEMU, confined (T.27).
-- RISC-V 64 follows the kernel's port.
+- RISC-V 64 code generation follows AArch64. The kernel already runs on both (V-37).
 
 Mesa needed the shim's C library, threads and `dlopen`, which is why this milestone sat before M6. Mesa is gone too (V-31). The order still holds for a new reason: the first-party GPU stack includes a shader compiler, and it is built with this toolchain.
 
@@ -130,7 +132,7 @@ CDS §20 holds AC-1 to AC-16. These continue that list. Thresholds are *(prov.)*
 | AC-24 | Terminal audit | No escape or control sequence in text-window output has any effect, and a fuzz run shows no state change. No pty symbol is present |
 | AC-25 | Debugging | Stock LLDB, from the host, stops, steps and inspects a Valance program, and opens a crash record |
 | AC-26 | Power loss | Rig test: 1,000 cuts on each tested SD and NVMe device, with every mount clean and showing a committed prefix |
-| AC-27 | Dependency gate | `vaudit` fails on each seeded violation: over-budget crate, unrecorded build script, changed hash |
+| AC-27 | Dependency gate | *Provisional wording for C (V-27), 2026-12-03.* `vaudit` fails on each seeded violation: a dependency over budget (V-5, whose unit for C is still to be restated), third-party code with no record (X.7), a changed hash, a file outside the recorded trim (X.9), a build that reaches the network (X.6) |
 | AC-28 | Boot to greeter | Reaches the greeter with no GPU stack, from the verified boot image |
 | AC-29 | Store under compiler | A full `make` build of a large C23 workspace works, with incremental rebuilds correct |
 | AC-30 | Availability | Killing the Store, `netd` or a driver under load leaves no client in undefined state |

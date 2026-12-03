@@ -78,11 +78,11 @@ loop_.submit(conn.send(request));
 
 **Measured:** AbyssBSD-Rust's `sys/tcp` is 9,073 lines of Rust, `no_std`, with no `unsafe` in any file, BSD-2-Clause. It holds the protocol alone: control block, input, output, timers, reassembly, SACK, NewReno and CUBIC, SYN cookies and host cache. Sockets, the clock and the network arrive through traits (`Sock`, `Ctx`). It runs under `cargo test` against a simulated network where a lost SYN-ACK replays exactly. Its behaviour is validated by captures against FreeBSD.
 
-That's almost what `netd` needs, already shaped for it. So:
+That's almost what `netd` needs, already shaped for it. Since V-27 it is Rust and the tree is C23, so it can't be lifted as it stands: it is ported, with the Rust as the reference. So:
 
 | Component | Source | Measured |
 |---|---|---|
-| TCP | AbyssBSD-Rust `sys/tcp`, lifted | 9,073 lines, 0 `unsafe` files |
+| TCP | AbyssBSD-Rust `sys/tcp`, ported to C23 | 9,073 lines, 0 `unsafe` files |
 | IP, ICMP, ND | AbyssBSD-Rust `sys/inet`, `sys/net`, reworked | 21,246 and 10,282 lines. Shaped by FreeBSD's kernel and sockets, so less of it transfers |
 | Packet buffers | New: pools instead of `mbuf` | `sys/mbuf` is 2,007 lines, kernel-shaped |
 | `smoltcp` | **Not chosen for `netd`** | 7 crates, depth 3, so it passes policy. Built for embedded use: a good fit for the bootloader or a recovery environment, and a test oracle |
@@ -94,7 +94,7 @@ That's almost what `netd` needs, already shaped for it. So:
 | Noise | First-party C23 over audited X25519/ChaCha20-Poly1305/BLAKE2s | |
 | WireGuard | First-party C23 on Noise primitives | |
 
-- **N.15** Lifted code MUST keep its testing: the deterministic simulator and differential captures come with it. "The wire is the specification" (AbyssBSD ADR-0019) applies. Valance has no socket-compatibility duty, so only wire behaviour is compared.
+- **N.15** Ported code MUST keep its testing: the deterministic simulator and differential captures come with it. "The wire is the specification" (AbyssBSD ADR-0019) applies. Valance has no socket-compatibility duty, so only wire behaviour is compared.
 - **N.16** The stack MUST run on a host against a simulated network, in CI, with loss, reordering, duplication and hostile packets, and fuzz its parsers (AC-20).
 
 ### TLS provider
