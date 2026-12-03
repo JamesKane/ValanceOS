@@ -16,31 +16,76 @@
 
 // ---- Small utilities -------------------------------------------------------
 
-static void *xmalloc(size_t n) {
-    void *p = malloc(n ? n : 1);
-    if (!p) {
-        fprintf(stderr, "machc: out of memory\n");
-        exit(2);
+// machc runs once and exits, so most of what it builds is never freed by hand. Every
+// block is kept on one list instead and released when the process exits, which keeps
+// the host sanitizer runs (T.8) free of leak reports. Free a block early with xfree.
+typedef union MemBlock {
+    struct {
+        union MemBlock *prev, *next;
+    } link;
+    max_align_t align;
+} MemBlock;
+
+static MemBlock g_blocks = { .link = { &g_blocks, &g_blocks } };
+static bool g_blocks_at_exit;
+
+static void mem_release_all(void) {
+    while (g_blocks.link.next != &g_blocks) {
+        MemBlock *b = g_blocks.link.next;
+        g_blocks.link.next = b->link.next;
+        free(b);
     }
-    return p;
+    g_blocks.link.prev = &g_blocks;
 }
 
-static void *xcalloc(size_t cnt, size_t sz) {
-    void *p = calloc(cnt ? cnt : 1, sz ? sz : 1);
-    if (!p) {
-        fprintf(stderr, "machc: out of memory\n");
-        exit(2);
+static void mem_link(MemBlock *b) {
+    if (!g_blocks_at_exit) {
+        g_blocks_at_exit = true;
+        atexit(mem_release_all);
     }
-    return p;
+    b->link.prev = &g_blocks;
+    b->link.next = g_blocks.link.next;
+    b->link.next->link.prev = b;
+    g_blocks.link.next = b;
+}
+
+static void mem_unlink(MemBlock *b) {
+    b->link.prev->link.next = b->link.next;
+    b->link.next->link.prev = b->link.prev;
 }
 
 static void *xrealloc(void *ptr, size_t n) {
-    void *p = realloc(ptr, n ? n : 1);
-    if (!p) {
+    MemBlock *old = ptr ? (MemBlock *)ptr - 1 : nullptr;
+    if (old) mem_unlink(old);
+    MemBlock *b = n <= SIZE_MAX - sizeof(MemBlock) ? realloc(old, sizeof(MemBlock) + n) : nullptr;
+    if (!b) {
+        if (old) mem_link(old);
         fprintf(stderr, "machc: out of memory\n");
         exit(2);
     }
+    mem_link(b);
+    return b + 1;
+}
+
+static void *xmalloc(size_t n) {
+    return xrealloc(nullptr, n);
+}
+
+static void *xcalloc(size_t cnt, size_t sz) {
+    if (sz && cnt > SIZE_MAX / sz) {
+        fprintf(stderr, "machc: out of memory\n");
+        exit(2);
+    }
+    void *p = xmalloc(cnt * sz);
+    memset(p, 0, cnt * sz);
     return p;
+}
+
+static void xfree(void *ptr) {
+    if (!ptr) return;
+    MemBlock *b = (MemBlock *)ptr - 1;
+    mem_unlink(b);
+    free(b);
 }
 
 static char *xstrdup(const char *s) {
@@ -266,11 +311,11 @@ static NodeVec parse_block(char **lines, size_t nlines, size_t *idx) {
         ++(*idx);
         char *t = trim_comment_and_ws(raw);
         if (t[0] == '\0' || t[0] == '#') {
-            free(t);
+            xfree(t);
             continue;
         }
         if (strcmp(t, "}") == 0) {
-            free(t);
+            xfree(t);
             return out;
         }
         if (strcmp(t, "rust {") == 0) {
@@ -293,7 +338,7 @@ static NodeVec parse_block(char **lines, size_t nlines, size_t *idx) {
                 sv_push(&n.raw, xstrdup(k == strip ? l + strip : l));
             }
             nv_push(&out, n);
-            free(t);
+            xfree(t);
             continue;
         }
         size_t tlen = strlen(t);
@@ -306,7 +351,7 @@ static NodeVec parse_block(char **lines, size_t nlines, size_t *idx) {
         Node n = { .head = split_ws(t), .line = line };
         if (open) n.kids = parse_block(lines, nlines, idx);
         nv_push(&out, n);
-        free(t);
+        xfree(t);
     }
     return out;
 }
@@ -349,7 +394,7 @@ static void subst_nodes(NodeVec *nv, const char *var, const char *val) {
         Node *n = &nv->items[i];
         for (size_t j = 0; j < n->head.len; ++j) {
             char *r = str_replace_all(n->head.items[j], var, val);
-            free(n->head.items[j]);
+            xfree(n->head.items[j]);
             n->head.items[j] = r;
         }
         subst_nodes(&n->kids, var, val);
@@ -487,7 +532,7 @@ static NodeVec expand_nodes(NodeVec nv) {
                 fprintf(stderr, "machc: bad for range numbers\n");
                 exit(2);
             }
-            free(sa);
+            xfree(sa);
             for (uint64_t v = a; v < b; ++v) {
                 char vbuf[32];
                 snprintf(vbuf, sizeof(vbuf), "%" PRIu64, v);
@@ -497,7 +542,7 @@ static NodeVec expand_nodes(NodeVec nv) {
                 NodeVec ex = expand_nodes(kids);
                 for (size_t k = 0; k < ex.len; ++k) nv_push(&out, ex.items[k]);
             }
-            free(var);
+            xfree(var);
         } else {
             Node c = *n;
             c.kids = expand_nodes(n->kids);
@@ -524,7 +569,7 @@ static bool parse_num(const char *s, uint64_t *out) {
         char *a = xstrndup(s, (size_t)(p - s));
         uint64_t va = 0, vb = 0;
         bool ok = parse_num(a, &va) && parse_num(p + 1, &vb);
-        free(a);
+        xfree(a);
         if (ok) *out = va | vb;
         return ok;
     }
@@ -532,7 +577,7 @@ static bool parse_num(const char *s, uint64_t *out) {
         char *a = xstrndup(s, (size_t)(p - s));
         uint64_t va = 0, vb = 0;
         bool ok = parse_num(a, &va) && parse_num(p + 2, &vb);
-        free(a);
+        xfree(a);
         if (ok && vb >= 64) return false;
         if (ok) *out = va << vb;
         return ok;
@@ -541,7 +586,7 @@ static bool parse_num(const char *s, uint64_t *out) {
         char *a = xstrndup(s, (size_t)(p - s));
         uint64_t va = 0, vb = 0;
         bool ok = parse_num(a, &va) && parse_num(p + 1, &vb);
-        free(a);
+        xfree(a);
         if (ok) *out = va + vb;
         return ok;
     }
@@ -549,7 +594,7 @@ static bool parse_num(const char *s, uint64_t *out) {
         char *a = xstrndup(s, (size_t)(p - s));
         uint64_t va = 0, vb = 0;
         bool ok = parse_num(a, &va) && parse_num(p + 1, &vb);
-        free(a);
+        xfree(a);
         if (ok) *out = va * vb;
         return ok;
     }
@@ -750,7 +795,7 @@ static Chip read_chip(const NodeVec *nodes, const char *maps_dir) {
 
     char *map_path = xasprintf("%s/%s.map", maps_dir, c.name);
     char *map_text = read_file_text(map_path, false);
-    free(map_path);
+    xfree(map_path);
     if (map_text) {
         const char *p = map_text;
         while (*p) {
@@ -759,11 +804,11 @@ static Chip read_chip(const NodeVec *nodes, const char *maps_dir) {
             char *line = xstrndup(p, len);
             StrVec f = split_ws(line);
             if (f.len >= 3) chip_push_block(&c, f.items[0], must_num(f.items[1]), must_num(f.items[2]));
-            free(line);
+            xfree(line);
             if (!nl) break;
             p = nl + 1;
         }
-        free(map_text);
+        xfree(map_text);
     }
 
     for (size_t i = 0; i < top->kids.len; ++i) {
@@ -1119,7 +1164,7 @@ static StrVec endpoint_names(const Chip *c) {
         }
     }
     if (names.len > 1) qsort(names.items, names.len, sizeof(char *), cmp_str_ptr);
-    free(all);
+    xfree(all);
     return names;
 }
 
@@ -1144,7 +1189,7 @@ static size_t *domain_order(const Chip *c, size_t *out_len) {
             }
         }
     }
-    free(placed);
+    xfree(placed);
     *out_len = n;
     return order;
 }
@@ -1193,7 +1238,7 @@ static void check_calls(const Chip *c, StrVec *errs) {
         } else if (servers.len > 1) {
             char *joined = sv_join(&servers, 0, " and ");
             sv_push(errs, xasprintf("endpoint %s has two servers: %s", p, joined));
-            free(joined);
+            xfree(joined);
         } else {
             if (clients.len == 0) sv_push(errs, xasprintf("endpoint %s has no client", p));
             for (size_t di = 0; di < nd; ++di) {
@@ -1227,10 +1272,10 @@ static void check_calls(const Chip *c, StrVec *errs) {
                 }
             }
         }
-        free(seen);
-        free(stack);
+        xfree(seen);
+        xfree(stack);
     }
-    free(adj);
+    xfree(adj);
 
     StrVec fns = {};
     for (size_t di = 0; di < nd; ++di) {
@@ -1265,9 +1310,9 @@ static void walk_supply(const Chip *c, const char *n, StrVec *path, StrVec *errs
         if (path->len > 0 && strcmp(path->items[0], n) == 0) {
             char *joined = sv_join(path, 0, " -> ");
             char *msg = xasprintf("supply cycle: %s -> %s", joined, n);
-            free(joined);
+            xfree(joined);
             if (!sv_contains(errs, msg)) sv_push(errs, msg);
-            else free(msg);
+            else xfree(msg);
         }
         return;
     }
@@ -1355,7 +1400,7 @@ static StrVec check_chip(const Chip *c, const ChipSpec *expect, const Class *cla
             sv_push(&errs, xasprintf("windows overlap: %s and %s", a->name, b->name));
         }
     }
-    free(all);
+    xfree(all);
 
     if (c->complete) {
         for (size_t i = 0; i < c->blocks_len; ++i) {
@@ -1576,7 +1621,7 @@ static StrVec check_chip(const Chip *c, const ChipSpec *expect, const Class *cla
                 if (!same_dom) sv_push(&errs, xasprintf("%s: not in its group's domain", at));
             }
         }
-        free(at);
+        xfree(at);
     }
 
     // Supplies
@@ -1963,8 +2008,8 @@ static char *emit_manifest_c(const Chip *c) {
         }
         sb_puts(&o, "};\n");
     }
-    free(all);
-    free(order);
+    xfree(all);
+    xfree(order);
 
     sb_printf(&o, "\nconst Manifest MANIFEST = {\n    .chip = \"%s\",\n", c->name);
     if (norder > 0) sb_printf(&o, "    .domains = MAN_DOMAINS, .domains_len = %zu,\n", norder);
@@ -1986,14 +2031,14 @@ static char *emit_manifest_c(const Chip *c) {
 static NodeVec load_file(const char *path) {
     char *text = read_file_text(path, true);
     NodeVec parsed = parse_text(text);
-    free(text);
+    xfree(text);
     return expand_nodes(parsed);
 }
 
 static Class *load_classes(const char *dir, size_t *out_len) {
     char *p = xasprintf("%s/classes.mach", dir);
     NodeVec top = load_file(p);
-    free(p);
+    xfree(p);
     Class *cs = nullptr;
     size_t n = 0;
     for (size_t i = 0; i < top.len; ++i) {
@@ -2018,7 +2063,7 @@ int main(int argc, char **argv) {
         char *maps = xasprintf("%s/maps", argv[3]);
         NodeVec nodes = load_file(argv[2]);
         Chip c = read_chip(&nodes, maps);
-        free(maps);
+        xfree(maps);
         place(&c);
         StrVec errs = check_chip(&c, chip_spec_named(c.name), classes, nclasses);
         for (size_t i = 0; i < errs.len; ++i) printf("%s\n", errs.items[i]);
@@ -2037,7 +2082,7 @@ int main(int argc, char **argv) {
         const char *name = VALANCE_CHIPS[i].name;
         char *path = xasprintf("%s/%s.mach", dir, name);
         NodeVec nodes = load_file(path);
-        free(path);
+        xfree(path);
         Chip c = read_chip(&nodes, maps);
         place(&c);
         StrVec errs = check_chip(&c, &VALANCE_CHIPS[i], classes, nclasses);
@@ -2047,20 +2092,20 @@ int main(int argc, char **argv) {
         char *rep_path = xasprintf("%s/%s-report.md", out, name);
         char *rep = emit_report(&c);
         write_file_text(rep_path, rep);
-        free(rep);
-        free(rep_path);
+        xfree(rep);
+        xfree(rep_path);
 
         // A chip that isn't emitted must not leave an earlier run's manifest behind.
         char *man_path = xasprintf("%s/%s_manifest.c", out, name);
         if (c.complete && errs.len == 0) {
             char *man = emit_manifest_c(&c);
             write_file_text(man_path, man);
-            free(man);
+            xfree(man);
         } else {
             remove(man_path);
         }
-        free(man_path);
+        xfree(man_path);
     }
-    free(maps);
+    xfree(maps);
     return bad == 0 ? 0 : 1;
 }
