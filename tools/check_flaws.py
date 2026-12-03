@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
-"""Verifies that all 43 kernel-core seeded flaws are caught by test_domains,
+"""Verifies that all 52 kernel-core seeded flaws are caught by test_domains,
 test_ipc, and test_lease, without cluttering production C sources with flaw
 hooks. Mutates isolated copies in a temporary directory and never edits the
 working tree. Run from the repository root.
 
 The unmutated suites must pass first. A flaw counts as caught only when its suite
-exits 1 and reports the violation. A crash, a timeout, an unfinished search or any
+exits 1 and reports the violation, and for the ipc suite only when its search is what
+reports it: scripted cases beside the search mustn't stand in for it. A crash, a timeout, an unfinished search or any
 other ending is an error, since no check was shown to fail.
 
 HOST_CC, HOST_CFLAGS and HOST_LDFLAGS are read from the environment, as the
@@ -26,7 +27,8 @@ CC = shlex.split(os.environ.get("HOST_CC", "gcc"))
 CFLAGS = [f for f in shlex.split(os.environ.get("HOST_CFLAGS", "-std=c23 -O2"))
           if f != "-Werror" and not f.startswith("-Werror=")]
 LDFLAGS = shlex.split(os.environ.get("HOST_LDFLAGS", ""))
-TIMEOUT_S = 60
+# The ipc search takes about 35 s under the sanitizers, and a missed flaw runs all of it.
+TIMEOUT_S = 180
 
 # Each suite's objects, as in the Makefile's TEST_*_SRCS.
 SUITES = {
@@ -77,7 +79,7 @@ FLAWS = [
          "/* GenerationWraps */"),
     ]),
 
-    # ---- ipc.c (17) ---------------------------------------------------------
+    # ---- ipc.c (26) ---------------------------------------------------------
     ("GiftTakenAtCall", "ipc", "kernel/qk-core/ipc.c", [
         ('#include "qk_ipc.h"\n',
          '#include "qk_ipc.h"\nstatic bool g_has_limbo;\nstatic QkCap g_limbo;\n'),
@@ -196,6 +198,44 @@ FLAWS = [
          "(void)o; return;\n    uint32_t gen = o->gen;"),
     ]),
 
+    ("SecondWatcher", "ipc", "kernel/qk-core/ipc.c", [
+        ("if (ref->on) return QK_IPC_BUSY;", "/* SecondWatcher */"),
+    ]),
+    ("UnlinkKeepsBackLink", "ipc", "kernel/qk-core/ipc.c", [
+        ("else ipc->q_prev[after] = before;", "/* UnlinkKeepsBackLink */"),
+    ]),
+    ("EndedWaitSetKeepsRefs", "ipc", "kernel/qk-core/ipc.c", [
+        ("for (size_t m = 0; m < QK_WS_MAX_MEMBERS; ++m) ws_remove_member(ipc, ws, m);",
+         "/* EndedWaitSetKeepsRefs */"),
+    ]),
+    ("WatchMissesWaitingCalls", "ipc", "kernel/qk-core/ipc.c", [
+        ("already_happened = calls ? (ep->q_head != QK_NO_DOM) : ep->noticed_no_senders;",
+         "already_happened = !calls && ep->noticed_no_senders;"),
+    ]),
+    ("FailKeepsInFlight", "ipc", "kernel/qk-core/ipc.c", [
+        ("ipc->doms->domains[to].caps[m.gift_slot].in_flight = false;", "/* FailKeepsInFlight */"),
+    ]),
+    ("ResumeKeepsWaiter", "ipc", "kernel/qk-core/ipc.c", [
+        ("ws->waiter = QK_NO_DOM;\n        if (ws_take", "if (ws_take"),
+    ]),
+    ("TimeoutKeepsWaiter", "ipc", "kernel/qk-core/ipc.c", [
+        ("if (ws) ws->waiter = QK_NO_DOM;\n    ipc->thr[dom] = QK_THR_IDLE;", "(void)ws;\n    ipc->thr[dom] = QK_THR_IDLE;"),
+    ]),
+    ("GivenServerLosesWatch", "ipc", "kernel/qk-core/ipc.c", [
+        ("ipc->doms->domains[idx].caps[m.gift_slot] = (QkCap){};",
+         "ipc->doms->domains[idx].caps[m.gift_slot] = (QkCap){}; "
+         "if (held.kind == QK_CAP_ENDPOINT_SERVER) { QkEndpointObj *g = ep_of(ipc, held.target); "
+         "if (g) unwatch_ref(ipc, g->on_call); }"),
+    ]),
+
+    # Only a new occupant of the dead caller's slot shows this one.
+    ("ReplyIgnoresGeneration", "ipc", "kernel/qk-core/ipc.c", [
+        ("if (!dom_alive(ipc, to) || ipc->doms->domains[to].generation != m.gen) {\n"
+         "        return QK_IPC_STALE;",
+         "if (!dom_alive(ipc, to)) {\n"
+         "        return QK_IPC_STALE;"),
+    ]),
+
     # ---- lease.c (17) -------------------------------------------------------
     ("NoTlbWait", "lease", "kernel/qk-core/lease.c", [
         ("g->windows[w].state = QK_DEP_STOPPING;",
@@ -304,6 +344,8 @@ def link_and_run(suite: str, objs: list[Path], exe: Path) -> tuple[str, str]:
         return ("ERROR", f"exit {run.returncode} without a violation report: {err[-500:]}")
     if "INCOMPLETE" in report:
         return ("INCOMPLETE", report)
+    if suite == "ipc" and not report.startswith("ipc checker FAIL in the search"):
+        return ("NOT-BY-THE-SEARCH", report)
     return ("VIOLATION", report)
 
 

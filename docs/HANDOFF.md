@@ -1,6 +1,6 @@
 # Handoff
 
-Written 2026-12-03, at commit `304ecf9`. Read this
+Written 2026-12-03, with the IPC state-space search, which follows commit `6cbdea8`. Read this
 first, then `docs/kernel/09-qk.md`. This describes one moment: if it disagrees with the
 code or `git log`, they win.
 
@@ -15,7 +15,7 @@ V-27). `origin` is on GitHub. When this was written, local `main` was ahead of i
 | `lib/vcore`: wire, deposits, session state machine, timers | Tested on host (`make test`) |
 | `tools/machc`, `machine/`: Sky1, virt, K3, Q8B descriptions | Sky1 and virt complete, emitting C23 manifests. Q8B and K3 unfinished |
 | `runtime/bootimage`, `runtime/handoff`, `runtime/manifest`, `boot/loader` | Boots on real UEFI firmware under QEMU, AArch64 and RISC-V 64 (`make test-boot`, `make test-boot-rv64`) |
-| `kernel/qk-core`: frames, tables, loader, run queue, domains, IPC, leases | Tested on host, with seeded flaws |
+| `kernel/qk-core`: frames, tables, loader, run queue, domains, IPC, leases | Tested on host, with seeded flaws. Domains and IPC are searched, leases are scripted |
 | `kernel/qk-arch-aarch64` | Runs 31 EL0 programs under QEMU, most of them hostile (`make test-kernel`) |
 | `kernel/qk-arch-riscv64` | Runs 29 U-mode programs under QEMU (`make test-kernel-rv64`). Added to hold the architecture seam, `qk-core/qk_arch.h` (V-37) |
 
@@ -44,9 +44,11 @@ From the repository root, before changing anything:
     make test-boot-rv64    # -> wrong: 0
     make test-kernel-rv64  # -> wrong: 0 in S-mode
 
-**Measured** at `304ecf9`, all five passing: domains 9 of 9 seeded flaws, IPC 17 of 17, leases
-17 of 17, `machc` 43 descriptions refused for the right reason plus 10 malformed and 1
-sound. The firmware is `/usr/share/edk2/aarch64/QEMU_EFI.fd`, and for RISC-V
+**Measured** on 2026-12-03: all five passed at `304ecf9`. With the IPC search, `make test`
+passes again: domains 9 of 9 seeded flaws, IPC 26 of 26, leases 17 of 17, `machc` 43
+descriptions refused for the right reason plus 10 malformed and 1 sound. The IPC search
+changed no production source, so the QEMU runs weren't repeated. The firmware is
+`/usr/share/edk2/aarch64/QEMU_EFI.fd`, and for RISC-V
 `/usr/share/edk2/riscv/RISCV_VIRT_CODE.qcow2` with its `VARS` file.
 
 `make tidy` runs `clang-tidy` and isn't part of `make test`: it reports 33 warnings, none
@@ -77,20 +79,19 @@ from a Swift toolchain.
 **Recommended order.** Nobody has decided this, so change it if reading the code says so.
 
 Against the roadmap, M2's boot item is done and M1 has met none of its exit criteria
-(AC-18, AC-20, AC-27). The recommendation from that comparison: do item 1 below, then a C
-checker for `session.c`, then the Store's commit core with its checker (AC-18), and only
-then items 2 to 4. The list below is the kernel's own order.
+(AC-18, AC-20, AC-27). The recommendation from that comparison: a state-space checker for
+`session.c`, then the Store's commit core with its checker (AC-18), and only then items 1
+to 3. The list below is the kernel's own order.
 
-1. **Make `test_ipc.c` a state-space checker again.** The Rust one searched; this one runs
-   scripted scenarios, so it only finds what somebody thought of. `test_lease.c` is the
-   same. `test_domains.c` shows the shape to copy. Do this before more IPC work.
-2. **Let the manifest grant a Signal and a WaitSet,** and add probes that block on one.
+1. **Let the manifest grant a Signal and a WaitSet,** and add probes that block on one.
    Nothing under QEMU waits, gives a capability away, or watches for calls today, so
    those paths are only tested on the host.
-3. **Then block in `recv` and switch straight to a parked server** (Q-7). The queue and
-   the wake are constant time now, which is what that needed.
-4. **Lease deadlines.** `qk_lease_expire` has no caller: a lease has no deadline field and
-   no call asks for a revoke. This needs a design, not wiring.
+2. **Then block in `recv` and switch straight to a parked server** (Q-7). The queue and
+   the wake are constant time now, which is what that needed. Extend the shapes in
+   `test_ipc.c` with it.
+3. **Lease deadlines.** `qk_lease_expire` has no caller: a lease has no deadline field and
+   no call asks for a revoke. This needs a design, not wiring. `test_lease.c` is still
+   scripted, and wants the same search as IPC before the work.
 
 Smaller, and open:
 

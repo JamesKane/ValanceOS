@@ -51,7 +51,6 @@ Things nobody has designed yet, in rough order of how soon they bite.
 | Whether Sky1's two quiet proofs hold on silicon. Both rest on inference (`kernel/06`, Classes), and an unconfined Master's memory rests on them | Before the GPU or VPU driver reuses memory | `kernel/06` |
 | Whether Sky1's peripheral DMA is behind an SMMU: the devicetree has no SMMU nodes, so it needs the board's IORT | M7 | `kernel/06` |
 | Nothing searches `session.c`'s state space. `experiments/session` checked the Rust `vcore`, which is gone, and its `full` shape never finished, so two objects with deep queues together were unexplored even then | M1 | `experiments/session` |
-| `check-ipc` doesn't model calls as a wait source. The edge rule rests on tests, not exhaustion | M1 | `kernel/04` |
 | `Loop` has no completion rings or executor yet (C.11). Completions are a Signal and the program's own ring | M2 | C.12 |
 | An unhandled `interrupt` or `hangup` doesn't end the domain yet (R.11): `qos` has no exit | M1 | R.11 |
 | A per-client limit on a server's table, so a full table can't block other callers | M1 | `kernel/04` |

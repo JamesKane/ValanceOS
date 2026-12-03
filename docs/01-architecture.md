@@ -163,7 +163,7 @@ qOS's strongest idea is applied across the system.
 | Machine descriptions | `machc`'s checks, with rejected controls | `kernel/06` |
 | Store commit | Exhaustive crash states, seeded flaws | S.36 |
 | TCP | Deterministic simulator, differential captures | N.15 |
-| Calls, the wait | Exhaustive, seeded flaws | `check-ipc` |
+| Calls, the wait | Exhaustive state exploration, seeded flaws | `kernel/qk-core/test_ipc.c` |
 | A Link's handshake | Exhaustive on a model, with store buffers | `check-link` |
 | Session protocol above that | Host unit tests (`lib/vcore/test_vcore.c`) and historical `session-check` | `lib/vcore/test_vcore.c` |
 | Compile-time rules | `// @bad` and `// @ok` compile-fail cases at release opt level | qOS 03 |
