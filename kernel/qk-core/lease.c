@@ -2,12 +2,6 @@
 // Lease revocation core implementation. Freestanding C23.
 #include "qk_lease.h"
 
-#ifdef QK_CHECK_FLAWS
-#define LFLAW(g, f) ((g)->flaw == (f))
-#else
-#define LFLAW(g, f) (false)
-#endif
-
 static inline uint64_t dom_bit(uint16_t d) {
     return (d < 64u) ? (1ULL << d) : 0ULL;
 }
@@ -39,7 +33,6 @@ static bool can_derive(const QkLeaseGraph *g, uint8_t l) {
     case QK_LS_PINNED:
     case QK_LS_CLEAR:
     case QK_LS_ENDED:
-        return LFLAW(g, QK_LFLAW_MINT_WHILE_ENDING);
     case QK_LS_FREE:
         return false;
     }
@@ -86,11 +79,10 @@ void qk_lease_attach_peer(QkLeaseGraph *g, uint8_t p, uint8_t l) {
 
 enum QkLeaseErr qk_lease_lend(QkLeaseGraph *g, uint8_t s, uint8_t m, uint16_t by, const QkLeaseHal *hal) {
     if (s >= QK_MAX_STREAMS || m >= QK_MAX_MEMS) return QK_LE_DEAD;
-    if (g->streams[s].state != QK_DEP_LIVE && !LFLAW(g, QK_LFLAW_LEND_TO_DEAD_STREAM)) return QK_LE_DEAD;
+    if (g->streams[s].state != QK_DEP_LIVE) return QK_LE_DEAD;
     QkMem *mem = &g->mems[m];
     if (!mem->live || (mem->holders & dom_bit(by)) == 0 || (mem->lent & (1u << s)) != 0) return QK_LE_BUSY;
-    if (LFLAW(g, QK_LFLAW_SECOND_LEND_REPLACES)) mem->lent = (1u << s);
-    else mem->lent |= (1u << s);
+    mem->lent |= (1u << s);
     if (hal && hal->iommu_map) hal->iommu_map(hal->ctx, s, m);
     return QK_LE_OK;
 }
@@ -118,7 +110,6 @@ enum QkLeaseErr qk_lease_retire(QkLeaseGraph *g, uint8_t s, uint8_t m, const QkL
 
 static void begin_quiesce(QkLeaseGraph *g, uint8_t l) {
     if (g->leases[l].state == QK_LS_HELD) g->leases[l].state = QK_LS_QUIESCING;
-    if (LFLAW(g, QK_LFLAW_NO_CASCADE)) return;
     for (size_t c = 0; c < QK_MAX_LEASES; ++c) {
         if (is_child(g, c, l) && g->leases[c].state == QK_LS_HELD) begin_quiesce(g, (uint8_t)c);
     }
@@ -137,11 +128,6 @@ enum QkLeaseErr qk_lease_release(QkLeaseGraph *g, uint8_t l, uint16_t by) {
     if (g->leases[l].holder != by) return QK_LE_NOT_PROVIDER;
     if (g->leases[l].state != QK_LS_HELD && g->leases[l].state != QK_LS_QUIESCING) return QK_LE_NOT_HELD;
     begin_quiesce(g, l);
-    if (LFLAW(g, QK_LFLAW_RELEASE_TRUSTS_HOLDER)) {
-        for (size_t w = 0; w < QK_MAX_WINDOWS; ++w) {
-            if (g->windows[w].lease == l && g->windows[w].state == QK_DEP_LIVE) g->windows[w].state = QK_DEP_GONE;
-        }
-    }
     g->leases[l].state = QK_LS_SEVERING;
     return QK_LE_OK;
 }
@@ -153,7 +139,7 @@ static void sever_lease(QkLeaseGraph *g, uint8_t l) {
         g->leases[l].state = QK_LS_SEVERING;
         break;
     case QK_LS_CLEAR:
-        if (!LFLAW(g, QK_LFLAW_PROVIDER_BLOCKS)) g->leases[l].state = QK_LS_ENDED;
+        g->leases[l].state = QK_LS_ENDED;
         break;
     case QK_LS_FREE:
     case QK_LS_SEVERING:
@@ -170,7 +156,7 @@ static void sever_lease(QkLeaseGraph *g, uint8_t l) {
 }
 
 void qk_lease_expire(QkLeaseGraph *g, uint8_t l) {
-    if (l >= QK_MAX_LEASES || LFLAW(g, QK_LFLAW_NO_DEADLINE)) return;
+    if (l >= QK_MAX_LEASES) return;
     enum QkLeaseState st = g->leases[l].state;
     if (st == QK_LS_QUIESCING || st == QK_LS_SEVERING || st == QK_LS_PINNED || st == QK_LS_CLEAR) {
         sever_lease(g, l);
@@ -185,15 +171,13 @@ void qk_lease_domain_died(QkLeaseGraph *g, uint16_t d) {
             if (g->leases[l].state == QK_LS_CLEAR) g->leases[l].state = QK_LS_ENDED;
         }
         if (g->leases[l].holder == d &&
-            (g->leases[l].state == QK_LS_HELD || g->leases[l].state == QK_LS_QUIESCING) &&
-            !LFLAW(g, QK_LFLAW_DEATH_KEEPS_DEPENDENTS)) {
+            (g->leases[l].state == QK_LS_HELD || g->leases[l].state == QK_LS_QUIESCING)) {
             begin_quiesce(g, (uint8_t)l);
             g->leases[l].state = QK_LS_SEVERING;
         }
     }
     uint64_t b = dom_bit(d);
     for (size_t m = 0; m < QK_MAX_MEMS; ++m) {
-        if (LFLAW(g, QK_LFLAW_FREE_ON_ANY_DEATH) && (g->mems[m].holders & b) != 0) g->mems[m].holders = 0;
         g->mems[m].holders &= ~b;
     }
 }
@@ -211,7 +195,6 @@ static void collect_loans(QkLeaseGraph *g, uint8_t s, const QkLeaseHal *hal) {
     for (size_t m = 0; m < QK_MAX_MEMS; ++m) {
         if ((g->mems[m].lent & (1u << s)) != 0) {
             if (hal && hal->iommu_unmap) hal->iommu_unmap(hal->ctx, s, (uint8_t)m);
-            if (LFLAW(g, QK_LFLAW_COLLECT_ALL_MEMBERS)) g->mems[m].lent = 0;
             g->mems[m].lent &= ~(1u << s);
         }
     }
@@ -255,7 +238,7 @@ static bool sever_one(QkLeaseGraph *g, uint8_t l, const QkLeaseHal *hal) {
         if (g->windows[w].lease != l) continue;
         if (g->windows[w].state == QK_DEP_LIVE) {
             if (hal && hal->unmap) hal->unmap(hal->ctx, (uint8_t)w);
-            g->windows[w].state = LFLAW(g, QK_LFLAW_NO_TLB_WAIT) ? QK_DEP_GONE : QK_DEP_STOPPING;
+            g->windows[w].state = QK_DEP_STOPPING;
             return true;
         }
         if (g->windows[w].state == QK_DEP_STOPPING && (!hal || !hal->tlb_clean || hal->tlb_clean(hal->ctx, (uint8_t)w))) {
@@ -266,7 +249,7 @@ static bool sever_one(QkLeaseGraph *g, uint8_t l, const QkLeaseHal *hal) {
     for (size_t s = 0; s < QK_MAX_STREAMS; ++s) {
         if (g->streams[s].lease != l) continue;
         if (g->streams[s].state == QK_DEP_LIVE) {
-            if (g->unconfined[s] && !LFLAW(g, QK_LFLAW_WAIT_FOR_UNCONFINED)) {
+            if (g->unconfined[s]) {
                 g->streams[s].state = QK_DEP_LOOSE;
                 return true;
             }
@@ -275,7 +258,7 @@ static bool sever_one(QkLeaseGraph *g, uint8_t l, const QkLeaseHal *hal) {
             return true;
         }
         if (g->streams[s].state == QK_DEP_STOPPING &&
-            (LFLAW(g, QK_LFLAW_NO_DRAIN_WAIT) || !hal || !hal->stream_drained || hal->stream_drained(hal->ctx, (uint8_t)s))) {
+            (!hal || !hal->stream_drained || hal->stream_drained(hal->ctx, (uint8_t)s))) {
             collect_loans(g, (uint8_t)s, hal);
             g->streams[s].state = QK_DEP_GONE;
             return true;
@@ -289,8 +272,7 @@ static bool sever_one(QkLeaseGraph *g, uint8_t l, const QkLeaseHal *hal) {
             return true;
         }
         if (g->peers[p].state == QK_DEP_STOPPING &&
-            ((hal && hal->peer_stopped && hal->peer_stopped(hal->ctx, (uint8_t)p)) ||
-             (LFLAW(g, QK_LFLAW_FORCE_PEER) && g->leases[l].forced))) {
+            hal && hal->peer_stopped && hal->peer_stopped(hal->ctx, (uint8_t)p)) {
             g->peers[p].state = QK_DEP_GONE;
             return true;
         }
@@ -313,14 +295,10 @@ static bool sever_one(QkLeaseGraph *g, uint8_t l, const QkLeaseHal *hal) {
         if (g->peers[p].lease == l && g->peers[p].state == QK_DEP_STOPPING) waiting = true;
     }
     if (g->leases[l].forced && (waiting || child_pinned(g, l))) {
-        if (LFLAW(g, QK_LFLAW_PARENT_IGNORES_PIN) && !waiting) {
-            g->leases[l].state = QK_LS_CLEAR;
-            return true;
-        }
         g->leases[l].state = QK_LS_PINNED;
         return true;
     }
-    if (!waiting && (LFLAW(g, QK_LFLAW_CLEAR_BEFORE_CHILDREN) || children_ended(g, l))) {
+    if (!waiting && children_ended(g, l)) {
         g->leases[l].state = (g->leases[l].provider != QK_DOM_NONE) ? QK_LS_CLEAR : QK_LS_ENDED;
         g->leases[l].forced = false;
         return true;
@@ -360,8 +338,7 @@ bool qk_lease_advance(QkLeaseGraph *g, const QkLeaseHal *hal) {
         if (g->leases[l].state == QK_LS_PINNED && unpin_lease(g, (uint8_t)l, hal)) return true;
     }
     for (size_t m = 0; m < QK_MAX_MEMS; ++m) {
-        bool lent_ok = LFLAW(g, QK_LFLAW_FREE_WHILE_LENT) || g->mems[m].lent == 0;
-        if (g->mems[m].live && g->mems[m].holders == 0 && lent_ok) {
+        if (g->mems[m].live && g->mems[m].holders == 0 && g->mems[m].lent == 0) {
             if (hal && hal->free_mem) hal->free_mem(hal->ctx, (uint8_t)m);
             g->mems[m] = (QkMem){};
             return true;

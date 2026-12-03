@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// Verification suite for kernel/qk-core/lease.c: Sky1/Q8B/K3/Pool scenarios +
-// all 17 kernel-side seeded flaws. Compile with -DQK_CHECK_FLAWS.
+// Verification suite for kernel/qk-core/lease.c: Sky1/Q8B/K3/Pool scenarios.
+// Seeded flaws are verified externally by tools/check_flaws.py.
 #include "qk_lease.h"
 #include <stdio.h>
 #include <string.h>
@@ -53,7 +53,7 @@ static QkLeaseHal make_hal(FakeHal *fh) {
     };
 }
 
-static bool test_all_scenarios(enum QkLeaseFlaw flaw, const char **why) {
+static bool test_all_scenarios(const char **why) {
     static constexpr uint8_t NO_PAR[QK_LEASE_PARENTS] = { QK_NO_LEASE, QK_NO_LEASE, QK_NO_LEASE, QK_NO_LEASE };
 
     // 1. Hierarchical cascade, TLB wait, stream drain wait, mint-while-ending, clear-before-children
@@ -62,7 +62,6 @@ static bool test_all_scenarios(enum QkLeaseFlaw flaw, const char **why) {
         FakeHal fh = {};
         QkLeaseHal hal = make_hal(&fh);
         qk_lease_init(&g);
-        g.flaw = flaw;
         qk_lease_mint(&g, 0, 1, 2, NO_PAR);
         uint8_t p0[QK_LEASE_PARENTS] = { 0, QK_NO_LEASE, QK_NO_LEASE, QK_NO_LEASE };
         qk_lease_mint(&g, 1, 2, 3, p0);
@@ -152,7 +151,6 @@ static bool test_all_scenarios(enum QkLeaseFlaw flaw, const char **why) {
         FakeHal fh = {};
         QkLeaseHal hal = make_hal(&fh);
         qk_lease_init(&g);
-        g.flaw = flaw;
         qk_lease_mint(&g, 0, 1, 2, NO_PAR);
         qk_lease_mint_stream(&g, 0, 0, &hal);
         qk_lease_mint_stream(&g, 1, 0, &hal);
@@ -189,7 +187,6 @@ static bool test_all_scenarios(enum QkLeaseFlaw flaw, const char **why) {
         FakeHal fh = {};
         QkLeaseHal hal = make_hal(&fh);
         qk_lease_init(&g);
-        g.flaw = flaw;
         qk_lease_mint(&g, 0, 1, 2, NO_PAR);
         uint8_t p0[QK_LEASE_PARENTS] = { 0, QK_NO_LEASE, QK_NO_LEASE, QK_NO_LEASE };
         qk_lease_mint(&g, 1, 2, 3, p0);
@@ -235,40 +232,10 @@ static bool test_all_scenarios(enum QkLeaseFlaw flaw, const char **why) {
 
 int main(void) {
     const char *why = nullptr;
-    if (!test_all_scenarios(QK_LFLAW_NONE, &why)) {
+    if (!test_all_scenarios(&why)) {
         fprintf(stderr, "lease checker FAIL on clean model: %s\n", why);
         return 1;
     }
     printf("lease checker: clean model holds\n");
-
-    static const struct {
-        enum QkLeaseFlaw f;
-        const char *name;
-    } FLAWS[] = {
-        { QK_LFLAW_NO_TLB_WAIT, "NoTlbWait" },
-        { QK_LFLAW_NO_DRAIN_WAIT, "NoDrainWait" },
-        { QK_LFLAW_MINT_WHILE_ENDING, "MintWhileEnding" },
-        { QK_LFLAW_NO_CASCADE, "NoCascade" },
-        { QK_LFLAW_CLEAR_BEFORE_CHILDREN, "ClearBeforeChildren" },
-        { QK_LFLAW_FREE_WHILE_LENT, "FreeWhileLent" },
-        { QK_LFLAW_DEATH_KEEPS_DEPENDENTS, "DeathKeepsDependents" },
-        { QK_LFLAW_RELEASE_TRUSTS_HOLDER, "ReleaseTrustsHolder" },
-        { QK_LFLAW_NO_DEADLINE, "NoDeadline" },
-        { QK_LFLAW_LEND_TO_DEAD_STREAM, "LendToDeadStream" },
-        { QK_LFLAW_FORCE_PEER, "ForcePeer" },
-        { QK_LFLAW_WAIT_FOR_UNCONFINED, "WaitForUnconfined" },
-        { QK_LFLAW_PARENT_IGNORES_PIN, "ParentIgnoresPin" },
-        { QK_LFLAW_SECOND_LEND_REPLACES, "SecondLendReplaces" },
-        { QK_LFLAW_COLLECT_ALL_MEMBERS, "CollectAllMembers" },
-        { QK_LFLAW_FREE_ON_ANY_DEATH, "FreeOnAnyDeath" },
-        { QK_LFLAW_PROVIDER_BLOCKS, "ProviderBlocks" },
-    };
-    for (size_t i = 0; i < sizeof(FLAWS) / sizeof(FLAWS[0]); ++i) {
-        if (test_all_scenarios(FLAWS[i].f, &why)) {
-            fprintf(stderr, "lease checker FAIL: missed seeded flaw %s!\n", FLAWS[i].name);
-            return 1;
-        }
-    }
-    printf("lease checker: all 17 of 17 seeded flaws caught\n");
     return 0;
 }

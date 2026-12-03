@@ -184,21 +184,6 @@ enum QkDomErr : uint8_t {
     QK_DOM_NOTHING,
 };
 
-#ifdef QK_CHECK_FLAWS
-enum QkDomFlaw : uint8_t {
-    QK_DFLAW_NONE = 0,
-    QK_DFLAW_FREE_CHILD,
-    QK_DFLAW_KILL_SKIPS_CHILDREN,
-    QK_DFLAW_REFUND_PIN_AT_DEATH,
-    QK_DFLAW_CHARGE_DIES_WITH_DOMAIN,
-    QK_DFLAW_CREATE_WHILE_DYING,
-    QK_DFLAW_NO_GENERATION,
-    QK_DFLAW_UNPIN_KEEPS_CHARGE,
-    QK_DFLAW_ANYONE_KILLS,
-    QK_DFLAW_GENERATION_WRAPS,
-};
-#endif
-
 typedef struct {
     enum QkLife life;
     uint16_t parent;
@@ -219,9 +204,6 @@ typedef struct {
     size_t cap_domains;
     QkPin pins[QK_MAX_PINS];
     size_t cap_pins;
-#ifdef QK_CHECK_FLAWS
-    enum QkDomFlaw flaw;
-#endif
 } QkDomainTable;
 
 void qk_domains_init(QkDomainTable *t, size_t max_domains, size_t max_pins, uint32_t root_budget);

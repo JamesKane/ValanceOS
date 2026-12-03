@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// Exhaustive state-space checker for kernel/qk-core/domains.c with seeded flaws.
-// Compile with -DQK_CHECK_FLAWS.
+// Exhaustive state-space checker for kernel/qk-core/domains.c.
+// Seeded flaws are verified externally by tools/check_flaws.py.
 #include "qk_core.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,9 +43,8 @@ static State pack_state(const QkDomainTable *t) {
     return s;
 }
 
-static void unpack_state(const State *s, enum QkDomFlaw flaw, QkDomainTable *t) {
+static void unpack_state(const State *s, QkDomainTable *t) {
     qk_domains_init(t, NDOM, NPIN, 0);
-    t->flaw = flaw;
     for (size_t i = 0; i < NDOM; ++i) {
         t->domains[i].life = (enum QkLife)s->life[i];
         t->domains[i].parent = s->parent[i];
@@ -111,14 +110,13 @@ static bool seen_insert(Seen *sn, const State *s) {
     return true;
 }
 
-static bool run_checker(enum QkDomFlaw flaw, const char **out_err, size_t *out_states) {
+static bool run_checker(const char **out_err, size_t *out_states) {
     Seen sn = {
         .states = malloc(MAX_STATES * sizeof(State)),
         .ht = calloc(HT_CAP, sizeof(size_t)),
     };
     QkDomainTable init = {};
     qk_domains_init(&init, NDOM, NPIN, TOTAL_BUDGET);
-    init.flaw = flaw;
     State s0 = pack_state(&init);
     seen_insert(&sn, &s0);
 
@@ -126,7 +124,7 @@ static bool run_checker(enum QkDomFlaw flaw, const char **out_err, size_t *out_s
     for (size_t qi = 0; qi < sn.count && !viol; ++qi) {
         State cur = sn.states[qi];
         QkDomainTable base = {};
-        unpack_state(&cur, flaw, &base);
+        unpack_state(&cur, &base);
         viol = check_invariants(&base);
         if (viol) break;
 
@@ -248,55 +246,32 @@ static bool run_checker(enum QkDomFlaw flaw, const char **out_err, size_t *out_s
 
 // The state space leaves generations out, so their end is checked here: a slot at
 // its last generation must not be given a new occupant under an old one's number.
-static bool generations_end(enum QkDomFlaw flaw) {
+static bool generations_end(void) {
     QkDomainTable t = {};
     qk_domains_init(&t, 2, 0, 4);
-    t.flaw = flaw;
     t.domains[1].generation = QK_GEN_LAST;
     QkHandle h = {};
     return qk_domains_create(&t, 0, 1, &h) == QK_DOM_EXHAUSTED;
 }
 
-static bool run_checker_all(enum QkDomFlaw flaw, const char **out_err, size_t *out_states);
+static bool run_checker_all(const char **out_err, size_t *out_states);
 
 int main(void) {
     const char *err = nullptr;
     size_t states = 0;
-    if (!run_checker_all(QK_DFLAW_NONE, &err, &states)) {
+    if (!run_checker_all(&err, &states)) {
         fprintf(stderr, "domains checker FAIL on clean model: %s (%zu states)\n", err, states);
         return 1;
     }
     printf("domains checker: clean model holds (%zu states)\n", states);
-
-    static const struct {
-        enum QkDomFlaw f;
-        const char *name;
-    } FLAWS[] = {
-        { QK_DFLAW_FREE_CHILD, "FreeChild" },
-        { QK_DFLAW_KILL_SKIPS_CHILDREN, "KillSkipsChildren" },
-        { QK_DFLAW_REFUND_PIN_AT_DEATH, "RefundPinAtDeath" },
-        { QK_DFLAW_CHARGE_DIES_WITH_DOMAIN, "ChargeDiesWithDomain" },
-        { QK_DFLAW_CREATE_WHILE_DYING, "CreateWhileDying" },
-        { QK_DFLAW_NO_GENERATION, "NoGeneration" },
-        { QK_DFLAW_UNPIN_KEEPS_CHARGE, "UnpinKeepsCharge" },
-        { QK_DFLAW_ANYONE_KILLS, "AnyoneKills" },
-        { QK_DFLAW_GENERATION_WRAPS, "GenerationWraps" },
-    };
-    for (size_t i = 0; i < sizeof(FLAWS) / sizeof(FLAWS[0]); ++i) {
-        if (run_checker_all(FLAWS[i].f, &err, &states)) {
-            fprintf(stderr, "domains checker FAIL: missed seeded flaw %s!\n", FLAWS[i].name);
-            return 1;
-        }
-    }
-    printf("domains checker: all 9 of 9 seeded flaws caught\n");
     return 0;
 }
 
-static bool run_checker_all(enum QkDomFlaw flaw, const char **out_err, size_t *out_states) {
-    if (!generations_end(flaw)) {
+static bool run_checker_all(const char **out_err, size_t *out_states) {
+    if (!generations_end()) {
         *out_err = "a retired slot was reused";
         *out_states = 0;
         return false;
     }
-    return run_checker(flaw, out_err, out_states);
+    return run_checker(out_err, out_states);
 }

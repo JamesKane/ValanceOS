@@ -5,7 +5,7 @@ each file with the target and flags it is really built with. Run by `make compdb
 
 A file built more than one way (the boot image parser goes into the host tools, the
 loader and the kernel) gets one entry for each. clangd takes the first, so they are
-ordered: with seeded flaws switched on, then kernel, then loader, then host."""
+ordered: debug kernel, then release kernel, then loader, then host."""
 import json, shlex, subprocess, sys
 from pathlib import Path
 
@@ -48,7 +48,7 @@ EXTRA = [
 def rank(e):
     a = e["arguments"]
     return (
-        "-DQK_CHECK_FLAWS" not in a,
+        "-DQK_DEBUG" not in a,
         "--target=aarch64-none-elf" not in a,
         "--target=aarch64-unknown-windows" not in a,
     )

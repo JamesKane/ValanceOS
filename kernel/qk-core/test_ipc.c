@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// Verification suite for kernel/qk-core/ipc.c: invariants + all 14 seeded flaws.
-// Compile with -DQK_CHECK_FLAWS.
+// Verification suite for kernel/qk-core/ipc.c invariants.
+// Seeded flaws are verified externally by tools/check_flaws.py.
 #include "qk_ipc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,13 +15,12 @@ typedef struct {
     QkHandle ws;
 } Env;
 
-static void env_init(Env *e, enum QkIpcFlaw flaw) {
+static void env_init(Env *e) {
     qk_domains_init(&e->doms, 3, 0, 16);
     QkHandle c1 = {}, c2 = {};
     qk_domains_create(&e->doms, 0, 4, &c1);
     qk_domains_create(&e->doms, 0, 4, &c2);
     qk_ipc_init(&e->ipc, &e->doms, 8, 4); // slots 1, 2, 3
-    e->ipc.flaw = flaw;
 
     qk_ipc_new_endpoint(&e->ipc, &e->ep);
     qk_ipc_new_signal(&e->ipc, &e->sig);
@@ -49,11 +48,11 @@ static uint32_t count_real_senders(const Env *e) {
     return n;
 }
 
-static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
+static bool test_scenario(const char **why) {
     // 1. Call + gift + server full table + reply + reserve check
     {
         Env e = {};
-        env_init(&e, flaw);
+        env_init(&e);
         // Fill server slot 3 with a Signal so server has NO free slots
         qk_domain_grant(&e.doms, 1, 3, (QkCap){ .kind = QK_CAP_SIGNAL, .target = e.sig });
         // Client A calls with gift=slot 2 (Raiser). Client A has slot 3 free (reserved for reply).
@@ -112,7 +111,7 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
     // 2. Dropped reply must answer caller with GONE
     {
         Env e = {};
-        env_init(&e, flaw);
+        env_init(&e);
         qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
         qk_ipc_try_recv(&e.ipc, 1, 1, nullptr, nullptr, nullptr);
         qk_ipc_drop_reply(&e.ipc, 1, 1);
@@ -125,7 +124,7 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
     // 3. Server death must answer queued and active callers
     {
         Env e = {};
-        env_init(&e, flaw);
+        env_init(&e);
         qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
         qk_ipc_try_recv(&e.ipc, 1, 1, nullptr, nullptr, nullptr);
         qk_ipc_call(&e.ipc, 2, 1, 2, QK_NO_GIFT);
@@ -140,7 +139,7 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
     // 4. Stale reply must not land on a respawned occupant of caller's slot
     {
         Env e = {};
-        env_init(&e, flaw);
+        env_init(&e);
         qk_ipc_call(&e.ipc, 2, 1, 1, QK_NO_GIFT);
         qk_ipc_try_recv(&e.ipc, 1, 1, nullptr, nullptr, nullptr);
         // Client B dies and slot 2 is reused with new generation
@@ -157,7 +156,7 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
     // 5. In-flight client cap counting + DeathKeepsSenders + WatchMissesPast
     {
         Env e = {};
-        env_init(&e, flaw);
+        env_init(&e);
         // Client A sends its own Client EP cap (slot 1) in flight
         qk_ipc_call(&e.ipc, 0, 1, 1, 1);
         QkObject *epo = qk_obj_deref(&e.ipc, e.ep);
@@ -188,7 +187,7 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
     // 6. WaitSet: wake on raise, coalescing, queued reset, unwatch scrubs queue
     {
         Env e = {};
-        env_init(&e, flaw);
+        env_init(&e);
         qk_domain_grant(&e.doms, 1, 3, (QkCap){ .kind = QK_CAP_SIGNAL, .target = e.sig });
         qk_ipc_watch(&e.ipc, 1, 2, 3, 0x55, false);
 
@@ -246,7 +245,7 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
     //    done. The dying client's cap must be uncounted before its table is wiped.
     {
         Env e = {};
-        env_init(&e, flaw);
+        env_init(&e);
         qk_ipc_watch(&e.ipc, 1, 2, 1, 0x77, false);
         qk_ipc_close_cap(&e.ipc, 0, 1);
         e.doms.domains[2].life = QK_LIFE_DYING;
@@ -262,7 +261,7 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
     // 8. First come, first served.
     {
         Env e = {};
-        env_init(&e, flaw);
+        env_init(&e);
         qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
         qk_ipc_call(&e.ipc, 2, 1, 2, QK_NO_GIFT);
         uint16_t from = 9;
@@ -282,7 +281,7 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
     // 9. A server asleep on a WaitSet is woken by a call arriving.
     {
         Env e = {};
-        env_init(&e, flaw);
+        env_init(&e);
         bool got = true;
         uint64_t key = 0;
         if (qk_ipc_watch(&e.ipc, 1, 2, 1, 0x33, true) != QK_IPC_OK) {
@@ -306,7 +305,7 @@ static bool test_scenario(enum QkIpcFlaw flaw, const char **why) {
     //     occupant is not reachable through what pointed at the old one.
     {
         Env e = {};
-        env_init(&e, flaw);
+        env_init(&e);
         qk_ipc_close_cap(&e.ipc, 1, 1);
         qk_ipc_close_cap(&e.ipc, 1, 2);
         if (qk_obj_deref(&e.ipc, e.ep) || qk_obj_deref(&e.ipc, e.ws)) {
@@ -330,7 +329,7 @@ static bool test_fixed(const char **why) {
     // Closing the server cap answers everyone waiting, and later calls are refused.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         uint16_t from = 0;
         qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
         qk_ipc_try_recv(&e.ipc, 1, 1, &from, nullptr, nullptr);
@@ -350,7 +349,7 @@ static bool test_fixed(const char **why) {
     // A server dying takes its endpoint with it, whoever later lives at its index.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         e.doms.domains[1].life = QK_LIFE_DYING;
         while (qk_ipc_reap(&e.ipc, nullptr)) {}
         QkHandle again = {};
@@ -363,7 +362,7 @@ static bool test_fixed(const char **why) {
     // One key, one member.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         qk_domain_grant(&e.doms, 1, 3, (QkCap){ .kind = QK_CAP_SIGNAL, .target = e.sig });
         if (qk_ipc_watch(&e.ipc, 1, 2, 3, 5, false) != QK_IPC_OK || qk_ipc_watch(&e.ipc, 1, 2, 1, 5, false) != QK_IPC_BUSY) {
             *why = "two members took one key";
@@ -373,7 +372,7 @@ static bool test_fixed(const char **why) {
     // A waiter is woken only by the WaitSet it sleeps on.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         QkHandle other = {};
         qk_ipc_new_waitset(&e.ipc, &other);
         qk_domain_close_cap(&e.doms, 1, 1, nullptr);
@@ -392,7 +391,7 @@ static bool test_fixed(const char **why) {
     // it, and outlives the domain that gave it.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         QkHandle ep2 = {};
         qk_ipc_new_endpoint(&e.ipc, &ep2);
         qk_ipc_grant_server(&e.ipc, 2, 2, ep2);
@@ -424,7 +423,7 @@ static bool test_fixed(const char **why) {
     // A WaitSet wakes whoever sleeps on it, not whoever it was made for.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         QkCap wsc = {};
         qk_domain_close_cap(&e.doms, 1, 2, &wsc);
         qk_domain_grant(&e.doms, 2, 2, wsc);
@@ -441,7 +440,7 @@ static bool test_fixed(const char **why) {
     // A source tells one watcher, and calls already waiting count when the watch is set.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         QkHandle other = {};
         qk_ipc_new_waitset(&e.ipc, &other);
         qk_domain_grant(&e.doms, 1, 3, (QkCap){ .kind = QK_CAP_WAITSET, .target = other });
@@ -462,7 +461,7 @@ static bool test_fixed(const char **why) {
     // An endpoint has one server capability, and none means no calls.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         QkHandle ep2 = {};
         qk_ipc_new_endpoint(&e.ipc, &ep2);
         qk_ipc_grant_client(&e.ipc, 0, 3, ep2, 0);
@@ -474,7 +473,7 @@ static bool test_fixed(const char **why) {
     // An endpoint ending takes its watches with it.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         qk_ipc_watch(&e.ipc, 1, 2, 1, 6, true);
         qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
         qk_ipc_close_cap(&e.ipc, 1, 1);
@@ -487,7 +486,7 @@ static bool test_fixed(const char **why) {
     // A caller dying in the queue leaves it whole for those before and after.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         qk_ipc_call(&e.ipc, 0, 1, 1, QK_NO_GIFT);
         qk_ipc_call(&e.ipc, 2, 1, 2, QK_NO_GIFT);
         e.doms.domains[2].life = QK_LIFE_DYING;
@@ -510,7 +509,7 @@ static bool test_fixed(const char **why) {
     // The same, with nobody queued after.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         qk_ipc_call(&e.ipc, 2, 1, 2, QK_NO_GIFT);
         e.doms.domains[2].life = QK_LIFE_DYING;
         while (qk_ipc_reap(&e.ipc, nullptr)) {}
@@ -522,7 +521,7 @@ static bool test_fixed(const char **why) {
     // A slot at its last generation is never given out again.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         for (size_t i = 0; i < e.ipc.cap_objs; ++i) {
             if (e.ipc.objs[i].kind == QK_OBJ_FREE) e.ipc.objs[i].gen = QK_GEN_LAST;
         }
@@ -534,7 +533,7 @@ static bool test_fixed(const char **why) {
     // Domain numbers out of range are refused, not used as indices.
     {
         Env e = {};
-        env_init(&e, QK_IFLAW_NONE);
+        env_init(&e);
         if (qk_ipc_drop_reply(&e.ipc, 64, 1) != QK_IPC_DEAD || qk_ipc_call_returned(&e.ipc, 64, nullptr, nullptr, nullptr) != QK_IPC_DEAD ||
             qk_ipc_wait_resume(&e.ipc, 64, nullptr, nullptr) != QK_IPC_DEAD || qk_ipc_wait_timeout(&e.ipc, 64) != QK_IPC_DEAD) {
             *why = "an out-of-range domain was not refused";
@@ -546,7 +545,7 @@ static bool test_fixed(const char **why) {
 
 int main(void) {
     const char *why = nullptr;
-    if (!test_scenario(QK_IFLAW_NONE, &why)) {
+    if (!test_scenario(&why)) {
         fprintf(stderr, "ipc checker FAIL on clean model: %s\n", why);
         return 1;
     }
@@ -555,35 +554,5 @@ int main(void) {
         return 1;
     }
     printf("ipc checker: clean model holds\n");
-
-    static const struct {
-        enum QkIpcFlaw f;
-        const char *name;
-    } FLAWS[] = {
-        { QK_IFLAW_GIFT_TAKEN_AT_CALL, "GiftTakenAtCall" },
-        { QK_IFLAW_GIFT_COPIED, "GiftCopied" },
-        { QK_IFLAW_DEATH_LEAVES_CALLERS, "DeathLeavesCallers" },
-        { QK_IFLAW_DROPPED_REPLY_LEAVES_CALLER, "DroppedReplyLeavesCaller" },
-        { QK_IFLAW_REPLY_NO_GENERATION, "ReplyNoGeneration" },
-        { QK_IFLAW_NO_RESERVE, "NoReserve" },
-        { QK_IFLAW_FULL_TABLE_DROPS_GIFT, "FullTableDropsGift" },
-        { QK_IFLAW_NO_WAKE_ON_RAISE, "NoWakeOnRaise" },
-        { QK_IFLAW_QUEUED_STAYS_SET, "QueuedStaysSet" },
-        { QK_IFLAW_NO_COALESCE, "NoCoalesce" },
-        { QK_IFLAW_REMOVE_LEAVES_QUEUED, "RemoveLeavesQueued" },
-        { QK_IFLAW_IN_FLIGHT_NOT_COUNTED, "InFlightNotCounted" },
-        { QK_IFLAW_DEATH_KEEPS_SENDERS, "DeathKeepsSenders" },
-        { QK_IFLAW_WATCH_MISSES_PAST, "WatchMissesPast" },
-        { QK_IFLAW_LAST_CALLER_FIRST, "LastCallerFirst" },
-        { QK_IFLAW_CALL_WAKES_NOBODY, "CallWakesNobody" },
-        { QK_IFLAW_OBJECT_NEVER_FREED, "ObjectNeverFreed" },
-    };
-    for (size_t i = 0; i < sizeof(FLAWS) / sizeof(FLAWS[0]); ++i) {
-        if (test_scenario(FLAWS[i].f, &why)) {
-            fprintf(stderr, "ipc checker FAIL: missed seeded flaw %s!\n", FLAWS[i].name);
-            return 1;
-        }
-    }
-    printf("ipc checker: all 17 of 17 seeded flaws caught\n");
     return 0;
 }

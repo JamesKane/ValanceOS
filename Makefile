@@ -21,23 +21,25 @@ UEFI_CFLAGS := --target=aarch64-unknown-windows $(COMMON_FLAGS) -MMD -MP -ffrees
 AARCH64_CFLAGS := --target=aarch64-none-elf $(COMMON_FLAGS) -MMD -MP -ffreestanding -fno-asynchronous-unwind-tables \
                   -fno-stack-protector -fno-pic -fno-pie -ffunction-sections -fdata-sections
 KERN_CFLAGS := $(AARCH64_CFLAGS) -mgeneral-regs-only -mstrict-align -fno-jump-tables
+KERN_DEBUG_CFLAGS := $(KERN_CFLAGS) -DQK_DEBUG
 RV64_CFLAGS := --target=riscv64-none-elf -march=rv64gc -mabi=lp64 -mcmodel=medany $(COMMON_FLAGS) -MMD -MP -ffreestanding \
                -fno-asynchronous-unwind-tables -fno-stack-protector -ffunction-sections -fdata-sections
 RV64_UEFI_CFLAGS := --target=riscv64-none-elf -march=rv64gc -mabi=lp64d -mcmodel=medany -fpic $(COMMON_FLAGS) -MMD -MP \
                     -ffreestanding -fno-asynchronous-unwind-tables -fno-stack-protector -ffunction-sections -fdata-sections
 RV64_KERN_CFLAGS := $(RV64_CFLAGS) -fno-pic -fno-pie -fno-jump-tables
+RV64_KERN_DEBUG_CFLAGS := $(RV64_KERN_CFLAGS) -DQK_DEBUG
 
 BUILD := build
 
 .DELETE_ON_ERROR:
 
-.PHONY: all build-all clean test test-boot test-boot-rv64 test-kernel test-kernel-rv64 \
-        vimage machc loader loader-rv64 testkernel testkernel-rv64 qk qk-rv64 \
+.PHONY: all build-all clean test test-flaws test-boot test-boot-rv64 test-kernel test-kernel-rv64 \
+        vimage machc loader loader-rv64 testkernel testkernel-rv64 qk qk-debug qk-rv64 qk-rv64-debug \
         compdb format format-check tidy lint
 
-all: vimage machc loader loader-rv64 testkernel testkernel-rv64 qk qk-rv64 compdb
+all: vimage machc loader loader-rv64 qk qk-rv64 compdb
 
-$(BUILD) $(BUILD)/boot $(BUILD)/test $(BUILD)/gen $(BUILD)/kernel:
+$(BUILD) $(BUILD)/boot $(BUILD)/test $(BUILD)/gen $(BUILD)/kernel $(BUILD)/kernel-debug:
 	@mkdir -p $@
 
 # ---- Host object compilation (one .o and .d per .c file) -------------------
@@ -53,10 +55,6 @@ $(BUILD)/host-aa64/%.o: %.c
 $(BUILD)/host-rv64/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(HOST_CC) $(HOST_CFLAGS) $(HOST_DEPFLAGS) -DQK_MMU_RISCV64 -c $< -o $@
-
-$(BUILD)/host-flaws/%.o: %.c
-	@mkdir -p $(dir $@)
-	$(HOST_CC) $(HOST_CFLAGS) $(HOST_DEPFLAGS) -DQK_CHECK_FLAWS -c $< -o $@
 
 # ---- Host tools ------------------------------------------------------------
 
@@ -144,12 +142,10 @@ $(BUILD)/boot/testkernel-rv64: $(TK_RV64_OBJS)
 
 # ---- Kernel (qk, AArch64 ELF) ----------------------------------------------
 
-QK_OBJS := \
+QK_COMMON_OBJS := \
 	$(BUILD)/kernel/entry.o \
-	$(BUILD)/kernel/arch.o \
 	$(BUILD)/kernel/decode.o \
 	$(BUILD)/kernel/mmu.o \
-	$(BUILD)/kernel/runtime.o \
 	$(BUILD)/kernel/frames.o \
 	$(BUILD)/kernel/load.o \
 	$(BUILD)/kernel/sched.o \
@@ -162,6 +158,13 @@ QK_OBJS := \
 	$(BUILD)/kernel/handoff.o \
 	$(BUILD)/kernel/manifest.o \
 	$(BUILD)/kernel/virt_manifest.o
+
+QK_OBJS := $(QK_COMMON_OBJS) $(BUILD)/kernel/arch.o $(BUILD)/kernel/runtime.o
+QK_DEBUG_OBJS := $(QK_COMMON_OBJS) \
+	$(BUILD)/kernel-debug/arch.o \
+	$(BUILD)/kernel-debug/arch_debug.o \
+	$(BUILD)/kernel-debug/runtime.o \
+	$(BUILD)/kernel-debug/debug.o
 
 $(BUILD)/kernel/entry.o: kernel/qk-arch-aarch64/entry.S | $(BUILD)/kernel
 	$(CROSS_CC) --target=aarch64-none-elf -c $< -o $@
@@ -198,18 +201,29 @@ $(BUILD)/kernel/manifest.o: runtime/manifest/manifest.c | $(BUILD)/kernel
 $(BUILD)/kernel/virt_manifest.o: $(BUILD)/gen/virt_manifest.c | $(BUILD)/kernel
 	$(CROSS_CC) $(KERN_CFLAGS) -I runtime/manifest -c $< -o $@
 
+$(BUILD)/kernel-debug/arch.o: kernel/qk-arch-aarch64/arch.c | $(BUILD)/kernel-debug
+	$(CROSS_CC) $(KERN_DEBUG_CFLAGS) -c $< -o $@
+$(BUILD)/kernel-debug/arch_debug.o: kernel/qk-arch-aarch64/debug.c | $(BUILD)/kernel-debug
+	$(CROSS_CC) $(KERN_DEBUG_CFLAGS) -c $< -o $@
+$(BUILD)/kernel-debug/runtime.o: kernel/qk-core/runtime.c | $(BUILD)/kernel-debug
+	$(CROSS_CC) $(KERN_DEBUG_CFLAGS) -c $< -o $@
+$(BUILD)/kernel-debug/debug.o: kernel/qk-core/debug.c | $(BUILD)/kernel-debug
+	$(CROSS_CC) $(KERN_DEBUG_CFLAGS) -c $< -o $@
+
 qk: $(BUILD)/kernel/qk
 $(BUILD)/kernel/qk: $(QK_OBJS)
 	$(LLD) -nostdlib -static --gc-sections --image-base=0x48000000 -z max-page-size=4096 -z separate-loadable-segments --entry=_start $^ -o $@
 
+qk-debug: $(BUILD)/kernel/qk-debug
+$(BUILD)/kernel/qk-debug: $(QK_DEBUG_OBJS)
+	$(LLD) -nostdlib -static --gc-sections --image-base=0x48000000 -z max-page-size=4096 -z separate-loadable-segments --entry=_start $^ -o $@
+
 # ---- Kernel (qk-rv64, RISC-V 64 ELF) ---------------------------------------
 
-QK_RV64_OBJS := \
+QK_RV64_COMMON_OBJS := \
 	$(BUILD)/kernel/rv64_entry.o \
-	$(BUILD)/kernel/rv64_arch.o \
 	$(BUILD)/kernel/rv64_decode.o \
 	$(BUILD)/kernel/rv64_mmu.o \
-	$(BUILD)/kernel/rv64_runtime.o \
 	$(BUILD)/kernel/rv64_frames.o \
 	$(BUILD)/kernel/rv64_load.o \
 	$(BUILD)/kernel/rv64_sched.o \
@@ -222,6 +236,13 @@ QK_RV64_OBJS := \
 	$(BUILD)/kernel/rv64_handoff.o \
 	$(BUILD)/kernel/rv64_manifest.o \
 	$(BUILD)/kernel/rv64_virt_manifest.o
+
+QK_RV64_OBJS := $(QK_RV64_COMMON_OBJS) $(BUILD)/kernel/rv64_arch.o $(BUILD)/kernel/rv64_runtime.o
+QK_RV64_DEBUG_OBJS := $(QK_RV64_COMMON_OBJS) \
+	$(BUILD)/kernel-debug/rv64_arch.o \
+	$(BUILD)/kernel-debug/rv64_arch_debug.o \
+	$(BUILD)/kernel-debug/rv64_runtime.o \
+	$(BUILD)/kernel-debug/rv64_debug.o
 
 $(BUILD)/kernel/rv64_entry.o: kernel/qk-arch-riscv64/entry.S | $(BUILD)/kernel
 	$(CROSS_CC) --target=riscv64-none-elf -march=rv64gc -mabi=lp64 -c $< -o $@
@@ -258,8 +279,21 @@ $(BUILD)/kernel/rv64_manifest.o: runtime/manifest/manifest.c | $(BUILD)/kernel
 $(BUILD)/kernel/rv64_virt_manifest.o: $(BUILD)/gen/virt_rv64_manifest.c | $(BUILD)/kernel
 	$(CROSS_CC) $(RV64_KERN_CFLAGS) -I runtime/manifest -c $< -o $@
 
+$(BUILD)/kernel-debug/rv64_arch.o: kernel/qk-arch-riscv64/arch.c | $(BUILD)/kernel-debug
+	$(CROSS_CC) $(RV64_KERN_DEBUG_CFLAGS) -c $< -o $@
+$(BUILD)/kernel-debug/rv64_arch_debug.o: kernel/qk-arch-riscv64/debug.c | $(BUILD)/kernel-debug
+	$(CROSS_CC) $(RV64_KERN_DEBUG_CFLAGS) -c $< -o $@
+$(BUILD)/kernel-debug/rv64_runtime.o: kernel/qk-core/runtime.c | $(BUILD)/kernel-debug
+	$(CROSS_CC) $(RV64_KERN_DEBUG_CFLAGS) -c $< -o $@
+$(BUILD)/kernel-debug/rv64_debug.o: kernel/qk-core/debug.c | $(BUILD)/kernel-debug
+	$(CROSS_CC) $(RV64_KERN_DEBUG_CFLAGS) -c $< -o $@
+
 qk-rv64: $(BUILD)/kernel/qk-rv64
 $(BUILD)/kernel/qk-rv64: $(QK_RV64_OBJS)
+	$(LLD) -nostdlib -static --gc-sections --image-base=0x88000000 -z max-page-size=4096 -z separate-loadable-segments --entry=_start $^ -o $@
+
+qk-rv64-debug: $(BUILD)/kernel/qk-rv64-debug
+$(BUILD)/kernel/qk-rv64-debug: $(QK_RV64_DEBUG_OBJS)
 	$(LLD) -nostdlib -static --gc-sections --image-base=0x88000000 -z max-page-size=4096 -z separate-loadable-segments --entry=_start $^ -o $@
 
 # ---- Host unit tests -------------------------------------------------------
@@ -285,15 +319,15 @@ $(BUILD)/test/test_qk_core_rv64: $(addprefix $(BUILD)/host-rv64/,$(TEST_CORE_RV6
 	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TEST_DOM_SRCS := kernel/qk-core/domains.c kernel/qk-core/test_domains.c
-$(BUILD)/test/test_domains: $(addprefix $(BUILD)/host-flaws/,$(TEST_DOM_SRCS:.c=.o)) | $(BUILD)/test
+$(BUILD)/test/test_domains: $(addprefix $(BUILD)/host/,$(TEST_DOM_SRCS:.c=.o)) | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TEST_IPC_SRCS := kernel/qk-core/domains.c kernel/qk-core/ipc.c kernel/qk-core/test_ipc.c
-$(BUILD)/test/test_ipc: $(addprefix $(BUILD)/host-flaws/,$(TEST_IPC_SRCS:.c=.o)) | $(BUILD)/test
+$(BUILD)/test/test_ipc: $(addprefix $(BUILD)/host/,$(TEST_IPC_SRCS:.c=.o)) | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TEST_LEASE_SRCS := kernel/qk-core/lease.c kernel/qk-core/test_lease.c
-$(BUILD)/test/test_lease: $(addprefix $(BUILD)/host-flaws/,$(TEST_LEASE_SRCS:.c=.o)) | $(BUILD)/test
+$(BUILD)/test/test_lease: $(addprefix $(BUILD)/host/,$(TEST_LEASE_SRCS:.c=.o)) | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) $(filter %.o,$^) $(HOST_LDFLAGS) -o $@
 
 TEST_VCORE_SRCS := lib/vcore/wire.c lib/vcore/deposits.c lib/vcore/session.c lib/vcore/timers.c lib/vcore/test_vcore.c
@@ -305,11 +339,14 @@ TESTS := $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/t
          $(BUILD)/test/test_ipc $(BUILD)/test/test_lease $(BUILD)/test/test_vcore
 
 # Everything that is compiled, and nothing that is run. `compdb` reads this dry.
-build-all: vimage machc loader loader-rv64 testkernel testkernel-rv64 qk qk-rv64 $(TESTS)
+build-all: vimage machc loader loader-rv64 testkernel testkernel-rv64 qk qk-debug qk-rv64 qk-rv64-debug $(TESTS)
+
+test-flaws:
+	HOST_CC="$(HOST_CC)" python3 -I tools/check_flaws.py
 
 # test_vcore asks for an impossible allocation to see it refused, so under ASan calloc
 # has to return null there instead of aborting. Options already in the environment win.
-test: all format-check $(TESTS)
+test: all qk-debug qk-rv64-debug format-check $(TESTS)
 	./$(BUILD)/test/test_bootimage
 	./$(BUILD)/test/test_handoff
 	./$(BUILD)/test/test_manifest
@@ -319,6 +356,7 @@ test: all format-check $(TESTS)
 	./$(BUILD)/test/test_ipc
 	./$(BUILD)/test/test_lease
 	ASAN_OPTIONS="allocator_may_return_null=1:$$ASAN_OPTIONS" ./$(BUILD)/test/test_vcore
+	HOST_CC="$(HOST_CC)" python3 -I tools/check_flaws.py
 	python3 -I tools/vimage/test_real_elf.py $(BUILD)/vimage
 	python3 -I tools/machc/test.py
 

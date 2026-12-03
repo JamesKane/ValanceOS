@@ -106,29 +106,6 @@ typedef struct {
     };
 } QkObject;
 
-#ifdef QK_CHECK_FLAWS
-enum QkIpcFlaw : uint8_t {
-    QK_IFLAW_NONE = 0,
-    QK_IFLAW_GIFT_TAKEN_AT_CALL,
-    QK_IFLAW_GIFT_COPIED,
-    QK_IFLAW_DEATH_LEAVES_CALLERS,
-    QK_IFLAW_DROPPED_REPLY_LEAVES_CALLER,
-    QK_IFLAW_REPLY_NO_GENERATION,
-    QK_IFLAW_NO_RESERVE,
-    QK_IFLAW_FULL_TABLE_DROPS_GIFT,
-    QK_IFLAW_NO_WAKE_ON_RAISE,
-    QK_IFLAW_QUEUED_STAYS_SET,
-    QK_IFLAW_NO_COALESCE,
-    QK_IFLAW_REMOVE_LEAVES_QUEUED,
-    QK_IFLAW_IN_FLIGHT_NOT_COUNTED,
-    QK_IFLAW_DEATH_KEEPS_SENDERS,
-    QK_IFLAW_WATCH_MISSES_PAST,
-    QK_IFLAW_LAST_CALLER_FIRST,
-    QK_IFLAW_CALL_WAKES_NOBODY,
-    QK_IFLAW_OBJECT_NEVER_FREED,
-};
-#endif
-
 typedef struct {
     QkDomainTable *doms;
     QkObject objs[QK_MAX_OBJECTS];
@@ -145,11 +122,6 @@ typedef struct {
     uint16_t q_next[QK_MAX_DOMAINS];
     uint16_t q_prev[QK_MAX_DOMAINS];
     bool swept[QK_MAX_DOMAINS]; // qk_ipc_domain_died has run for this dying domain.
-#ifdef QK_CHECK_FLAWS
-    enum QkIpcFlaw flaw;
-    bool has_limbo;
-    QkCap limbo;
-#endif
 } QkIpc;
 
 void qk_ipc_init(QkIpc *ipc, QkDomainTable *doms, size_t max_objs, size_t max_slots);

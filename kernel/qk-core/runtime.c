@@ -7,6 +7,7 @@
 #include "../../runtime/manifest/manifest.h"
 #include "qk_arch.h"
 #include "qk_core.h"
+#include "qk_debug.h"
 #include "qk_ipc.h"
 #include "qk_lease.h"
 
@@ -282,25 +283,7 @@ bool qk_rt_on_syscall(uint64_t num, uint64_t a, uint64_t b, uint64_t c,
         g_outcome = (End){ END_EXIT, nullptr, call.a };
         return false;
     case QK_CALL_DEBUG:
-        if (call.b > QK_DEBUG_MAX) {
-            result = QK_REFUSED;
-        } else {
-            uint8_t buf[QK_DEBUG_MAX];
-            size_t len = (size_t)call.b;
-            if (qk_mmu_copy_from_user(g_rt[g_cur_dom].root, call.a, buf, len, &RAM)) {
-                qk_rt_put("[");
-                qk_rt_put(g_rt[g_cur_dom].name);
-                qk_rt_put("] ");
-                for (size_t i = 0; i < len; ++i) {
-                    uint8_t ch = (buf[i] >= 0x20u && buf[i] <= 0x7eu) ? buf[i] : (uint8_t)'?';
-                    qk_arch_putc(ch);
-                }
-                qk_rt_put("\r\n");
-                result = 0;
-            } else {
-                result = QK_REFUSED;
-            }
-        }
+        result = qk_debug_sys_write(g_rt[g_cur_dom].root, g_rt[g_cur_dom].name, call.a, call.b, &RAM);
         break;
     case QK_CALL_KILL:
         if (call.a < QK_MAX_SLOTS) {
@@ -642,7 +625,7 @@ static bool expire_waits(uint64_t now) {
     qk_arch_stop_timer();
     qk_arch_switch_root(g_kernel_root);
     qk_rt_put("QK-DONE");
-    qk_rt_field("intact", bi_bundle_parse(image, (size_t)h.bundle_len, nullptr) == BI_OK ? 1u : 0u);
+    qk_debug_check_bundle_intact(image, (size_t)h.bundle_len);
     qk_rt_field("reclaimed", g_reclaimed_pages);
     qk_rt_field("free", qk_frames_left(&g_frames));
     qk_rt_put("\r\n");

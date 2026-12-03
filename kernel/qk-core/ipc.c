@@ -7,12 +7,6 @@
 // it, and each object is freed with the capability that stands for it.
 #include "qk_ipc.h"
 
-#ifdef QK_CHECK_FLAWS
-#define IFLAW(ipc, f) ((ipc)->flaw == (f))
-#else
-#define IFLAW(ipc, f) (false)
-#endif
-
 void qk_ipc_init(QkIpc *ipc, QkDomainTable *doms, size_t max_objs, size_t max_slots) {
     if (max_objs > QK_MAX_OBJECTS) max_objs = QK_MAX_OBJECTS;
     if (max_slots > QK_MAX_SLOTS) max_slots = QK_MAX_SLOTS;
@@ -49,7 +43,7 @@ QkObject *qk_obj_deref(QkIpc *ipc, QkHandle h) {
 
 void qk_obj_free(QkIpc *ipc, QkHandle h) {
     QkObject *o = qk_obj_deref(ipc, h);
-    if (!o || IFLAW(ipc, QK_IFLAW_OBJECT_NEVER_FREED)) return;
+    if (!o) return;
     uint32_t gen = o->gen;
     *o = (QkObject){ .kind = QK_OBJ_FREE, .gen = gen };
 }
@@ -93,14 +87,13 @@ static bool find_free_slot(const QkIpc *ipc, uint16_t d, uint32_t *out_slot) {
 
 static void ws_fire_member(QkIpc *ipc, QkWaitSetObj *ws, size_t m) {
     QkWsMember *mem = &ws->members[m];
-    if (mem->queued && !IFLAW(ipc, QK_IFLAW_NO_COALESCE)) return;
+    if (mem->queued) return;
     mem->queued = true;
     if (ws->ready_len < QK_WS_MAX_READY) {
         ws->ready[ws->ready_len++] = mem->key;
     }
     uint16_t w = ws->waiter;
-    if (w < ipc->doms->cap_domains && ipc->thr[w] == QK_THR_PARKED &&
-        !IFLAW(ipc, QK_IFLAW_NO_WAKE_ON_RAISE)) {
+    if (w < ipc->doms->cap_domains && ipc->thr[w] == QK_THR_PARKED) {
         ipc->thr[w] = QK_THR_WOKEN;
     }
 }
@@ -113,17 +106,14 @@ static void fire(QkIpc *ipc, QkWatchRef r) {
     }
 }
 
-static bool ws_take(QkIpc *ipc, QkWaitSetObj *ws, uint64_t *out_key) {
-    (void)ipc;
+static bool ws_take(QkWaitSetObj *ws, uint64_t *out_key) {
     if (ws->ready_len == 0) return false;
     uint64_t k = ws->ready[0];
     for (size_t i = 1; i < ws->ready_len; ++i) ws->ready[i - 1] = ws->ready[i];
     --ws->ready_len;
-    if (!IFLAW(ipc, QK_IFLAW_QUEUED_STAYS_SET)) {
-        for (size_t m = 0; m < QK_WS_MAX_MEMBERS; ++m) {
-            if (ws->members[m].kind != QK_WATCH_NONE && ws->members[m].key == k) {
-                ws->members[m].queued = false;
-            }
+    for (size_t m = 0; m < QK_WS_MAX_MEMBERS; ++m) {
+        if (ws->members[m].kind != QK_WATCH_NONE && ws->members[m].key == k) {
+            ws->members[m].queued = false;
         }
     }
     if (out_key) *out_key = k;
@@ -158,13 +148,11 @@ static void ws_remove_member(QkIpc *ipc, QkWaitSetObj *ws, size_t m) {
     QkWatchRef *ref = ref_of(ipc, mem.kind, mem.source);
     if (ref) *ref = (QkWatchRef){};
     ws->members[m] = (QkWsMember){};
-    if (!IFLAW(ipc, QK_IFLAW_REMOVE_LEAVES_QUEUED)) {
-        size_t w = 0;
-        for (size_t r = 0; r < ws->ready_len; ++r) {
-            if (ws->ready[r] != mem.key) ws->ready[w++] = ws->ready[r];
-        }
-        ws->ready_len = w;
+    size_t w = 0;
+    for (size_t r = 0; r < ws->ready_len; ++r) {
+        if (ws->ready[r] != mem.key) ws->ready[w++] = ws->ready[r];
     }
+    ws->ready_len = w;
 }
 
 // A source is going: whoever watched it stops.
@@ -274,10 +262,8 @@ enum QkIpcErr qk_ipc_call(QkIpc *ipc, uint16_t from, uint32_t ep_slot, uint64_t 
         if (gc.kind == QK_CAP_NONE) return QK_IPC_NOTHING;
         if (gc.in_flight) return QK_IPC_BUSY;
     }
-    if (!IFLAW(ipc, QK_IFLAW_NO_RESERVE)) {
-        if (!find_free_slot(ipc, from, nullptr)) return QK_IPC_FULL;
-        ++ipc->doms->domains[from].reserved_slots;
-    }
+    if (!find_free_slot(ipc, from, nullptr)) return QK_IPC_FULL;
+    ++ipc->doms->domains[from].reserved_slots;
 
     QkCallMsg m = {
         .active = true,
@@ -288,27 +274,13 @@ enum QkIpcErr qk_ipc_call(QkIpc *ipc, uint16_t from, uint32_t ep_slot, uint64_t 
         .gift_slot = gift_slot,
     };
     if (has_gift) {
-#ifdef QK_CHECK_FLAWS
-        if (IFLAW(ipc, QK_IFLAW_GIFT_TAKEN_AT_CALL)) {
-            ipc->limbo = ipc->doms->domains[from].caps[gift_slot];
-            ipc->has_limbo = true;
-            ipc->doms->domains[from].caps[gift_slot] = (QkCap){};
-            m.has_gift = false;
-        } else
-#endif
-        {
-            ipc->doms->domains[from].caps[gift_slot].in_flight = true;
-            if (IFLAW(ipc, QK_IFLAW_IN_FLIGHT_NOT_COUNTED) &&
-                ipc->doms->domains[from].caps[gift_slot].kind == QK_CAP_ENDPOINT_CLIENT) {
-                lose_sender(ipc, ipc->doms->domains[from].caps[gift_slot].target);
-            }
-        }
+        ipc->doms->domains[from].caps[gift_slot].in_flight = true;
     }
 
     ipc->thr[from] = QK_THR_CALLING;
     ipc->call[from] = m;
     q_push(ipc, epc.target, ep, from);
-    if (!IFLAW(ipc, QK_IFLAW_CALL_WAKES_NOBODY)) fire(ipc, ep->on_call);
+    fire(ipc, ep->on_call);
     return QK_IPC_OK;
 }
 
@@ -324,7 +296,7 @@ enum QkIpcErr qk_ipc_try_recv(QkIpc *ipc, uint16_t srv, uint32_t ep_slot,
     if (ep->active.active) return QK_IPC_BUSY;
 
     // First come, first served.
-    uint16_t idx = IFLAW(ipc, QK_IFLAW_LAST_CALLER_FIRST) ? ep->q_tail : ep->q_head;
+    uint16_t idx = ep->q_head;
     if (idx == QK_NO_DOM) return QK_IPC_NOTHING;
 
     QkCallMsg m = ipc->call[idx];
@@ -333,41 +305,12 @@ enum QkIpcErr qk_ipc_try_recv(QkIpc *ipc, uint16_t srv, uint32_t ep_slot,
         QkCap held = ipc->doms->domains[idx].caps[m.gift_slot];
         held.in_flight = false;
         if (!find_free_slot(ipc, srv, &dst_slot)) {
-            if (IFLAW(ipc, QK_IFLAW_FULL_TABLE_DROPS_GIFT)) {
-                ipc->doms->domains[idx].caps[m.gift_slot] = (QkCap){};
-                q_unlink(ipc, ep, idx);
-                m.has_gift = false;
-                ep->active = m;
-                if (held.kind == QK_CAP_ENDPOINT_CLIENT) lose_sender(ipc, held.target);
-                if (out_from) *out_from = m.from;
-                if (out_arg) *out_arg = m.arg;
-                return QK_IPC_OK;
-            }
             // The call keeps its place at the head until the server makes room.
             return QK_IPC_FULL;
         }
         ipc->doms->domains[srv].caps[dst_slot] = held;
-        if (!IFLAW(ipc, QK_IFLAW_GIFT_COPIED)) {
-            ipc->doms->domains[idx].caps[m.gift_slot] = (QkCap){};
-        } else {
-            ipc->doms->domains[idx].caps[m.gift_slot].in_flight = false;
-        }
-        if (IFLAW(ipc, QK_IFLAW_IN_FLIGHT_NOT_COUNTED) && held.kind == QK_CAP_ENDPOINT_CLIENT) {
-            QkEndpointObj *t = ep_of(ipc, held.target);
-            if (t) ++t->senders;
-        }
-        if (IFLAW(ipc, QK_IFLAW_GIFT_COPIED) && held.kind == QK_CAP_ENDPOINT_CLIENT) {
-            QkEndpointObj *t = ep_of(ipc, held.target);
-            if (t) ++t->senders;
-        }
+        ipc->doms->domains[idx].caps[m.gift_slot] = (QkCap){};
     }
-#ifdef QK_CHECK_FLAWS
-    else if (ipc->has_limbo) {
-        if (!find_free_slot(ipc, srv, &dst_slot)) return QK_IPC_FULL;
-        ipc->doms->domains[srv].caps[dst_slot] = ipc->limbo;
-        ipc->has_limbo = false;
-    }
-#endif
 
     q_unlink(ipc, ep, idx);
     m.has_gift = false;
@@ -382,14 +325,9 @@ static void fail_call(QkIpc *ipc, QkCallMsg m) {
     uint16_t to = m.from;
     if (!dom_alive(ipc, to) || ipc->doms->domains[to].generation != m.gen) return;
     if (m.has_gift) {
-        QkCap *c = &ipc->doms->domains[to].caps[m.gift_slot];
-        c->in_flight = false;
-        if (IFLAW(ipc, QK_IFLAW_IN_FLIGHT_NOT_COUNTED) && c->kind == QK_CAP_ENDPOINT_CLIENT) {
-            QkEndpointObj *t = ep_of(ipc, c->target);
-            if (t) ++t->senders;
-        }
+        ipc->doms->domains[to].caps[m.gift_slot].in_flight = false;
     }
-    if (!IFLAW(ipc, QK_IFLAW_NO_RESERVE) && ipc->doms->domains[to].reserved_slots > 0) {
+    if (ipc->doms->domains[to].reserved_slots > 0) {
         --ipc->doms->domains[to].reserved_slots;
     }
     ipc->thr[to] = QK_THR_ANSWERED_GONE;
@@ -474,14 +412,13 @@ enum QkIpcErr qk_ipc_reply(QkIpc *ipc, uint16_t srv, uint32_t ep_slot, uint64_t 
     QkCallMsg m = ep->active;
     ep->active.active = false;
     uint16_t to = m.from;
-    if ((!dom_alive(ipc, to) || ipc->doms->domains[to].generation != m.gen) &&
-        !IFLAW(ipc, QK_IFLAW_REPLY_NO_GENERATION)) {
+    if (!dom_alive(ipc, to) || ipc->doms->domains[to].generation != m.gen) {
         return QK_IPC_STALE;
     }
 
     // The answer is recorded before the gift moves: the gift may be this Endpoint's own
     // server capability, and whatever becomes of that, this call was answered.
-    if (!IFLAW(ipc, QK_IFLAW_NO_RESERVE) && ipc->doms->domains[to].reserved_slots > 0) {
+    if (ipc->doms->domains[to].reserved_slots > 0) {
         --ipc->doms->domains[to].reserved_slots;
     }
     ipc->thr[to] = QK_THR_ANSWERED_OK;
@@ -515,7 +452,6 @@ enum QkIpcErr qk_ipc_drop_reply(QkIpc *ipc, uint16_t srv, uint32_t ep_slot) {
     if (!ep || !ep->active.active) return QK_IPC_NOTHING;
     QkCallMsg m = ep->active;
     ep->active.active = false;
-    if (IFLAW(ipc, QK_IFLAW_DROPPED_REPLY_LEAVES_CALLER)) return QK_IPC_OK;
     fail_call(ipc, m);
     return QK_IPC_OK;
 }
@@ -549,23 +485,12 @@ void qk_ipc_domain_died(QkIpc *ipc, uint16_t dom) {
         QkEndpointObj *ep = ep_of(ipc, ipc->call_ep[dom]);
         if (ep) q_unlink(ipc, ep, dom);
         ipc->call[dom].active = false;
-#ifdef QK_CHECK_FLAWS
-        ipc->has_limbo = false;
-#endif
     }
     // Every capability it held ends, in flight or not, and what stood on them with it.
     for (size_t s = 0; s < ipc->cap_slots; ++s) {
         QkCap c = ipc->doms->domains[dom].caps[s];
         ipc->doms->domains[dom].caps[s] = (QkCap){};
-        if (c.kind == QK_CAP_ENDPOINT_CLIENT) {
-            bool counted = !(IFLAW(ipc, QK_IFLAW_IN_FLIGHT_NOT_COUNTED) && c.in_flight);
-            if (counted && !IFLAW(ipc, QK_IFLAW_DEATH_KEEPS_SENDERS)) lose_sender(ipc, c.target);
-        } else if (c.kind == QK_CAP_ENDPOINT_SERVER && IFLAW(ipc, QK_IFLAW_DEATH_LEAVES_CALLERS)) {
-            QkEndpointObj *ep = ep_of(ipc, c.target);
-            if (ep) ep->active.active = false;
-        } else {
-            drop_cap(ipc, c);
-        }
+        drop_cap(ipc, c);
     }
     ipc->doms->domains[dom].reserved_slots = 0;
     ipc->thr[dom] = QK_THR_IDLE;
@@ -642,7 +567,7 @@ enum QkIpcErr qk_ipc_watch(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint32_t 
     if (slot == QK_WS_MAX_MEMBERS) return QK_IPC_BUSY;
     ws->members[slot] = (QkWsMember){ .kind = wk, .source = sc.target, .key = key, .queued = false };
     *ref = (QkWatchRef){ .on = true, .member = (uint8_t)slot, .ws = wsc.target };
-    if (already_happened && !IFLAW(ipc, QK_IFLAW_WATCH_MISSES_PAST)) {
+    if (already_happened) {
         ws_fire_member(ipc, ws, slot);
     }
     return QK_IPC_OK;
@@ -686,7 +611,7 @@ enum QkIpcErr qk_ipc_wait(QkIpc *ipc, uint16_t dom, uint32_t ws_slot, uint64_t d
     QkWaitSetObj *ws = ws_of(ipc, wsc.target);
     if (!ws) return QK_IPC_BAD_CAP;
 
-    if (ws_take(ipc, ws, out_key)) {
+    if (ws_take(ws, out_key)) {
         if (out_got) *out_got = true;
         return QK_IPC_OK;
     }
@@ -706,7 +631,7 @@ enum QkIpcErr qk_ipc_wait_resume(QkIpc *ipc, uint16_t dom, bool *out_got, uint64
     ipc->thr_waitset[dom] = QK_NIL;
     if (ws) {
         ws->waiter = QK_NO_DOM;
-        if (ws_take(ipc, ws, out_key) && out_got) *out_got = true;
+        if (ws_take(ws, out_key) && out_got) *out_got = true;
     }
     return QK_IPC_OK;
 }

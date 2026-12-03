@@ -44,29 +44,6 @@ enum QkLeaseErr : uint8_t {
     QK_LE_EXHAUSTED,
 };
 
-#ifdef QK_CHECK_FLAWS
-enum QkLeaseFlaw : uint8_t {
-    QK_LFLAW_NONE = 0,
-    QK_LFLAW_NO_TLB_WAIT,
-    QK_LFLAW_NO_DRAIN_WAIT,
-    QK_LFLAW_MINT_WHILE_ENDING,
-    QK_LFLAW_NO_CASCADE,
-    QK_LFLAW_CLEAR_BEFORE_CHILDREN,
-    QK_LFLAW_FREE_WHILE_LENT,
-    QK_LFLAW_DEATH_KEEPS_DEPENDENTS,
-    QK_LFLAW_RELEASE_TRUSTS_HOLDER,
-    QK_LFLAW_NO_DEADLINE,
-    QK_LFLAW_LEND_TO_DEAD_STREAM,
-    QK_LFLAW_FORCE_PEER,
-    QK_LFLAW_WAIT_FOR_UNCONFINED,
-    QK_LFLAW_PARENT_IGNORES_PIN,
-    QK_LFLAW_SECOND_LEND_REPLACES,
-    QK_LFLAW_COLLECT_ALL_MEMBERS,
-    QK_LFLAW_FREE_ON_ANY_DEATH,
-    QK_LFLAW_PROVIDER_BLOCKS,
-};
-#endif
-
 typedef struct {
     void *ctx;
     void (*map)(void *ctx, uint8_t w);
@@ -108,9 +85,6 @@ typedef struct {
     bool unconfined[QK_MAX_STREAMS];
     QkDep peers[QK_MAX_PEERS];
     QkMem mems[QK_MAX_MEMS];
-#ifdef QK_CHECK_FLAWS
-    enum QkLeaseFlaw flaw;
-#endif
 } QkLeaseGraph;
 
 void qk_lease_init(QkLeaseGraph *g);

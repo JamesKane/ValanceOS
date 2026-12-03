@@ -5,6 +5,7 @@
 #include "../../runtime/manifest/manifest.h"
 #include "../qk-core/qk_arch.h"
 #include "../qk-core/qk_core.h"
+#include "../qk-core/qk_debug.h"
 #include "aarch64.h"
 
 extern const Manifest MANIFEST;
@@ -47,33 +48,8 @@ void qk_arch_putc(uint8_t c) {
     *(volatile uint32_t *)(uintptr_t)UART = (uint32_t)c;
 }
 
-#ifdef QK_QEMU_EXIT
-// Test builds only, and only under a QEMU started with semihosting on. PSCI's power
-// off carries no status, so a panic ends QEMU through semihosting instead, with a
-// status of its own. SYS_EXIT_EXTENDED takes a reason and a status.
-static void qemu_exit_panic(void) {
-    static constexpr uint64_t SYS_EXIT_EXTENDED = 0x20;
-    static constexpr uint64_t APPLICATION_EXIT = 0x2'0026;
-    static constexpr uint64_t PANIC_STATUS = 3; // QEMU's own failures exit 1
-    static volatile uint64_t block[2] = { APPLICATION_EXIT, PANIC_STATUS };
-    static bool tried;
-    // With semihosting off the HLT is an undefined instruction. Once the kernel's
-    // vectors are in, that trap panics again, and the second time through goes straight
-    // to PSCI. Before then the machine hangs until the harness stops it.
-    if (tried) return;
-    tried = true;
-    register uint64_t x0 __asm__("x0") = SYS_EXIT_EXTENDED;
-    register uint64_t x1 __asm__("x1") = (uint64_t)(uintptr_t)block;
-    __asm__ volatile("hlt #0xf000" : "+r"(x0) : "r"(x1) : "memory");
-}
-#endif
-
 [[noreturn]] void qk_arch_power_off(uint32_t level, bool panic) {
-#ifdef QK_QEMU_EXIT
-    if (panic) qemu_exit_panic();
-#else
-    (void)panic;
-#endif
+    if (panic) qk_arch_debug_panic_exit();
     register uint64_t x0 __asm__("x0") = 0x8400'0008ULL;
     if (level == 2) __asm__ volatile("smc #0" ::"r"(x0));
     else __asm__ volatile("hvc #0" ::"r"(x0));
@@ -176,12 +152,7 @@ void qk_arch_init_irq(void) {
 
     uint64_t sgi = rd + 0x10000ULL;
     uint32_t bit = 1u << AARCH64_TIMER_LINE;
-#ifdef QK_SPOIL
-    write32(sgi + 0x80, read32(sgi + 0x80) & ~bit);
-    write32(sgi + 0xc04, read32(sgi + 0xc04) | (2u << ((AARCH64_TIMER_LINE - 16) * 2)));
-    *(volatile uint8_t *)(uintptr_t)(sgi + 0x400 + AARCH64_TIMER_LINE) = 0xffu;
-    __asm__ volatile("msr cntkctl_el1, %0\nmsr icc_ctlr_el1, %1" ::"r"(0x303ULL), "r"(2ULL));
-#endif
+    qk_arch_debug_spoil_irq(sgi, bit);
     write32(sgi + 0x80, read32(sgi + 0x80) | bit);
     write32(sgi + 0xc04, read32(sgi + 0xc04) & ~(2u << ((AARCH64_TIMER_LINE - 16) * 2)));
     *(volatile uint8_t *)(uintptr_t)(sgi + 0x400 + AARCH64_TIMER_LINE) = 0x80u;

@@ -26,39 +26,12 @@ if ARCH == "aarch64":
         ("kill_parent", "exit=0x0"), ("call_spin", "killed=parent"), ("regs_a", "exit=0x0"), ("regs_b", "exit=0x0"),
         ("ipc_server", "exit=0x0"), ("ipc_client", "exit=0x0"), ("last", "exit=0x0"),
     ]
-    sh("make -s vimage machc loader")
-    sh(f"build/machc machine {work}/gen")
-    KERN_FLAGS = (
-        "--target=aarch64-none-elf -std=c23 -ffreestanding -fno-asynchronous-unwind-tables "
-        "-fno-stack-protector -fno-pic -fno-pie -ffunction-sections -fdata-sections "
-        "-mgeneral-regs-only -mstrict-align -fno-jump-tables -O2 "
-        "-Wall -Wextra -Werror -Wswitch-enum -DQK_SPOIL -DQK_QEMU_EXIT -I runtime/manifest"
-    )
-    ASM_FLAGS = "--target=aarch64-none-elf"
+    sh("make -s vimage loader qk-debug")
     PROBE_FLAGS = "--target=aarch64-none-elf -std=c23 -ffreestanding -fno-stack-protector -fno-pic -fno-pie -O1 -Wall -Wextra -Werror"
-    IMAGE_BASE = "0x48000000"
     CHIP = "virt"
     LOADER = "build/boot/loader.efi"
     EFI_NAME = "BOOTAA64.EFI"
-    KERN_SRCS = [
-        "kernel/qk-arch-aarch64/entry.S",
-        "kernel/qk-arch-aarch64/arch.c",
-        "kernel/qk-arch-aarch64/decode.c",
-        "kernel/qk-arch-aarch64/mmu.c",
-        "kernel/qk-core/runtime.c",
-        "kernel/qk-core/frames.c",
-        "kernel/qk-core/load.c",
-        "kernel/qk-core/sched.c",
-        "kernel/qk-core/sys.c",
-        "kernel/qk-core/domains.c",
-        "kernel/qk-core/ipc.c",
-        "kernel/qk-core/lease.c",
-        "runtime/bootimage/bootimage.c",
-        "runtime/bootimage/sha256.c",
-        "runtime/handoff/handoff.c",
-        "runtime/manifest/manifest.c",
-        f"{work}/gen/virt_manifest.c",
-    ]
+    KERNEL = "build/kernel/qk-debug"
 else:
     FIRMWARE = "/usr/share/edk2/riscv/RISCV_VIRT_CODE.qcow2"
     VARS = "/usr/share/edk2/riscv/RISCV_VIRT_VARS.qcow2"
@@ -73,51 +46,14 @@ else:
         ("kill_parent", "exit=0x0"), ("call_spin", "killed=parent"), ("regs_a", "exit=0x0"), ("regs_b", "exit=0x0"),
         ("ipc_server", "exit=0x0"), ("ipc_client", "exit=0x0"), ("last", "exit=0x0"),
     ]
-    sh("make -s vimage machc loader-rv64")
-    sh(f"build/machc machine {work}/gen")
-    KERN_FLAGS = (
-        "--target=riscv64-none-elf -march=rv64gc -mabi=lp64 -mcmodel=medany -std=c23 -ffreestanding "
-        "-fno-asynchronous-unwind-tables -fno-stack-protector -fno-pic -fno-pie -ffunction-sections "
-        "-fdata-sections -fno-jump-tables -O2 -Wall -Wextra -Werror -Wswitch-enum -DQK_SPOIL -DQK_QEMU_EXIT -I runtime/manifest"
-    )
-    ASM_FLAGS = "--target=riscv64-none-elf -march=rv64gc -mabi=lp64"
+    sh("make -s vimage loader-rv64 qk-rv64-debug")
     PROBE_FLAGS = "--target=riscv64-none-elf -march=rv64gc -mabi=lp64d -mcmodel=medany -std=c23 -ffreestanding -fno-stack-protector -fno-pic -fno-pie -O1 -Wall -Wextra -Werror"
-    IMAGE_BASE = "0x88000000"
     CHIP = "virt_rv64"
     LOADER = "build/boot/loader-rv64.efi"
     EFI_NAME = "BOOTRISCV64.EFI"
-    KERN_SRCS = [
-        "kernel/qk-arch-riscv64/entry.S",
-        "kernel/qk-arch-riscv64/arch.c",
-        "kernel/qk-arch-riscv64/decode.c",
-        "kernel/qk-arch-riscv64/mmu.c",
-        "kernel/qk-core/runtime.c",
-        "kernel/qk-core/frames.c",
-        "kernel/qk-core/load.c",
-        "kernel/qk-core/sched.c",
-        "kernel/qk-core/sys.c",
-        "kernel/qk-core/domains.c",
-        "kernel/qk-core/ipc.c",
-        "kernel/qk-core/lease.c",
-        "runtime/bootimage/bootimage.c",
-        "runtime/bootimage/sha256.c",
-        "runtime/handoff/handoff.c",
-        "runtime/manifest/manifest.c",
-        f"{work}/gen/virt_rv64_manifest.c",
-    ]
+    KERNEL = "build/kernel/qk-rv64-debug"
 
 STOPPED = 10
-kobjs = []
-for idx, src in enumerate(KERN_SRCS):
-    obj = f"{work}/k_{idx}.o"
-    if src.endswith(".S"):
-        sh(f"clang {ASM_FLAGS} -c {src} -o {obj}")
-    else:
-        sh(f"clang {KERN_FLAGS} -c {src} -o {obj}")
-    kobjs.append(obj)
-KERNEL = f"{work}/qk"
-sh(f"ld.lld -nostdlib -static --gc-sections --image-base={IMAGE_BASE} -z max-page-size=4096 "
-   f"-z separate-loadable-segments --entry=_start {' '.join(kobjs)} -o {KERNEL}")
 
 images = {"hello": "hello"}
 images.update({n: n for n, _ in WANT if n not in ("root",)})
@@ -135,7 +71,7 @@ os.makedirs(esp + "/EFI/BOOT"); os.makedirs(esp + "/valance")
 shutil.copy(LOADER, esp + "/EFI/BOOT/" + EFI_NAME)
 sh(f"build/vimage {CHIP} {esp}/valance/boot.img kernel={KERNEL}:65536 {' '.join(parts)}")
 
-# How a panicking test kernel ends QEMU on AArch64 (QK_QEMU_EXIT). Only the kernel can
+# How a panicking debug kernel ends QEMU on AArch64 (qk-debug). Only the kernel can
 # use it: userspace=off leaves the call undefined at EL0.
 SEMIHOSTING = ["-semihosting-config", "enable=on,target=native,userspace=off"]
 
@@ -225,7 +161,7 @@ def refused():
         print(f"GICv2: WRONG, QEMU status {status}", *text.strip().splitlines()[-3:], sep="\n    ")
 
 # A kernel that panics has to say so to the host too, in QEMU's exit status. Only the
-# test build can (QK_QEMU_EXIT). One bundle makes it die before its own tables are on
+# debug build can (QK_DEBUG). One bundle makes it die before its own tables are on
 # and the other after: on rv64 the device it writes is at another address by then.
 def panics(name, bundle, why, cpu="max", el2=False):
     global wrong

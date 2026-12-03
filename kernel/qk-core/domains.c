@@ -3,12 +3,6 @@
 // Freestanding C23 (port of experiments/lease/src/domains.rs).
 #include "qk_core.h"
 
-#ifdef QK_CHECK_FLAWS
-#define DFLAW(t, f) ((t)->flaw == (f))
-#else
-#define DFLAW(t, f) (false)
-#endif
-
 void qk_domains_init(QkDomainTable *t, size_t max_domains, size_t max_pins, uint32_t root_budget) {
     if (max_domains > QK_MAX_DOMAINS) max_domains = QK_MAX_DOMAINS;
     if (max_pins > QK_MAX_PINS) max_pins = QK_MAX_PINS;
@@ -25,9 +19,6 @@ void qk_domains_init(QkDomainTable *t, size_t max_domains, size_t max_pins, uint
 
 static bool can_make(const QkDomainTable *t, uint16_t d) {
     if (d >= t->cap_domains) return false;
-    if (DFLAW(t, QK_DFLAW_CREATE_WHILE_DYING)) {
-        return t->domains[d].life != QK_LIFE_FREE;
-    }
     uint16_t at = d;
     for (size_t hops = 0; hops <= t->cap_domains; ++hops) {
         const QkDomain *x = &t->domains[at];
@@ -46,14 +37,12 @@ enum QkDomErr qk_domains_create(QkDomainTable *t, uint16_t parent, uint32_t gran
         if (t->domains[s].life != QK_LIFE_FREE) continue;
         // A slot whose generation has run out is retired: one more and an old handle
         // would name the new occupant.
-        if (t->domains[s].generation == QK_GEN_LAST && !DFLAW(t, QK_DFLAW_GENERATION_WRAPS)) continue;
+        if (t->domains[s].generation == QK_GEN_LAST) continue;
         slot = s;
         break;
     }
     if (slot == t->cap_domains) return QK_DOM_EXHAUSTED;
-    if (!DFLAW(t, QK_DFLAW_FREE_CHILD)) {
-        t->domains[parent].budget -= grant;
-    }
+    t->domains[parent].budget -= grant;
     uint32_t gen = t->domains[slot].generation + 1u;
     t->domains[slot] = (QkDomain){
         .life = QK_LIFE_ALIVE,
@@ -94,9 +83,7 @@ enum QkDomErr qk_domains_unpin(QkDomainTable *t, size_t pin) {
     if (pin >= t->cap_pins || !t->pins[pin].active) return QK_DOM_NOTHING;
     uint16_t owner = t->pins[pin].owner;
     ++t->domains[owner].budget;
-    if (!DFLAW(t, QK_DFLAW_UNPIN_KEEPS_CHARGE)) {
-        t->pins[pin].active = false;
-    }
+    t->pins[pin].active = false;
     return QK_DOM_OK;
 }
 
@@ -104,8 +91,8 @@ enum QkDomErr qk_domains_kill(QkDomainTable *t, QkHandle cap, uint16_t by) {
     if (cap.index >= t->cap_domains) return QK_DOM_STALE;
     QkDomain *x = &t->domains[cap.index];
     if (x->life == QK_LIFE_FREE) return QK_DOM_STALE;
-    if (x->generation != cap.gen && !DFLAW(t, QK_DFLAW_NO_GENERATION)) return QK_DOM_STALE;
-    if (x->parent != by && !DFLAW(t, QK_DFLAW_ANYONE_KILLS)) return QK_DOM_NOT_PARENT;
+    if (x->generation != cap.gen) return QK_DOM_STALE;
+    if (x->parent != by) return QK_DOM_NOT_PARENT;
     if (cap.index == QK_ROOT_DOMAIN) return QK_DOM_NOT_PARENT;
     x->life = QK_LIFE_DYING;
     return QK_DOM_OK;
@@ -115,14 +102,7 @@ static void finish_domain(QkDomainTable *t, uint16_t d) {
     uint16_t parent = t->domains[d].parent;
     for (size_t p = 0; p < t->cap_pins; ++p) {
         if (!t->pins[p].active || t->pins[p].owner != d) continue;
-        if (DFLAW(t, QK_DFLAW_REFUND_PIN_AT_DEATH)) {
-            ++t->domains[parent].budget;
-            t->pins[p].owner = parent;
-        } else if (DFLAW(t, QK_DFLAW_CHARGE_DIES_WITH_DOMAIN)) {
-            t->pins[p].active = false;
-        } else {
-            t->pins[p].owner = parent;
-        }
+        t->pins[p].owner = parent;
     }
     t->domains[parent].budget += t->domains[d].budget;
     uint32_t gen = t->domains[d].generation;
@@ -136,10 +116,6 @@ bool qk_domains_advance(QkDomainTable *t, uint16_t *out_finished) {
         bool waiting = false;
         for (size_t c = 0; c < t->cap_domains; ++c) {
             if (c == d || t->domains[c].life == QK_LIFE_FREE || t->domains[c].parent != (uint16_t)d) continue;
-            if (DFLAW(t, QK_DFLAW_KILL_SKIPS_CHILDREN)) {
-                t->domains[c].parent = t->domains[d].parent;
-                continue;
-            }
             waiting = true;
             if (t->domains[c].life == QK_LIFE_ALIVE) {
                 t->domains[c].life = QK_LIFE_DYING;

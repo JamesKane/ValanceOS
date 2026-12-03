@@ -84,7 +84,6 @@ Smaller, and open:
 - `vcore` uses libc (`calloc`, `memcpy`), and `link.rs` and `wait.rs` were not ported.
 - `machc`'s report says less than the Rust tool's did, and a `for` range takes decimal only.
 - `MDCR_EL2` and `PMUSERENR_EL0` are left as firmware set them.
-- `kernel/run.py` builds with its own flags, not the Makefile's.
 
 ## Waiting on the owner
 
@@ -109,8 +108,9 @@ All are in `docs/14-decisions.md`.
   naming the model that did the work.
 - **Claims are tagged** Measured, Decided, Open or From memory, in short plain prose.
   Decisions get a V-number with a default.
-- **A clean result is suspect until seeded flaws fail.** Seeded flaws live behind
-  `QK_CHECK_FLAWS`, beside the code they break.
+- **A clean result is suspect until seeded flaws fail.** Kernel-core seeded flaws are
+  verified externally by `tools/check_flaws.py` (run by `make test`) rather than living
+  inline in production sources.
 - **`make test` must pass, format and all.** Run `make format` before it.
 
 ## What bit us
@@ -127,8 +127,10 @@ All are in `docs/14-decisions.md`.
   30 runs under load. For example:
   `for i in $(seq $(nproc)); do (while :; do :; done) & done`, and kill them afterwards.
 - **A guest can't tell a host stall from a preemption.** Use the kernel's own counts.
-- **Firmware hides setup code.** `kernel/run.py` builds with `QK_SPOIL` for this. Add to it
-  when the kernel takes over anything else firmware set up.
+- **Firmware hides setup code.** `qk-debug` / `qk-rv64-debug` (`QK_DEBUG`, built via
+  `kernel/qk-arch-*/debug.c` and used by `kernel/run.py`) spoil firmware-initialized state
+  before kernel init. Add to `qk_arch_debug_spoil_irq` when the kernel takes over anything
+  else firmware set up.
 - **WaitSet wakes are edges.** Take with `try_recv` until there is nothing.
 - **Close a dying domain's capabilities before its table is wiped.** `qk_ipc_reap` does
   both in order. Calling `qk_domains_advance` alone loses the sender counts.
