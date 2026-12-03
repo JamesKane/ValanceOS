@@ -28,7 +28,7 @@ enum QkLoadErr qk_load(const BiImage *image, uint64_t root, uint64_t floor,
         const uint8_t *data = bi_image_payload(image, &s, &dlen);
         for (uint64_t va = s.va; va < end; va += QK_PAGE) {
             uint64_t page = 0;
-            if (!qk_frames_take(frames, &page)) return QK_LOAD_MAP_MEMORY;
+            if (!qk_frames_take(frames, phys, &page)) return QK_LOAD_MAP_MEMORY;
             phys->zero(phys->ctx, page);
             size_t at = (size_t)(va - s.va);
             if (at < dlen) {
@@ -42,7 +42,7 @@ enum QkLoadErr qk_load(const BiImage *image, uint64_t root, uint64_t floor,
     }
     for (uint64_t va = stack_base; va < sp; va += QK_PAGE) {
         uint64_t page = 0;
-        if (!qk_frames_take(frames, &page)) return QK_LOAD_MAP_MEMORY;
+        if (!qk_frames_take(frames, phys, &page)) return QK_LOAD_MAP_MEMORY;
         phys->zero(phys->ctx, page);
         enum QkMmuErr err = qk_mmu_map(root, va, page, QK_ACCESS_USER_RW, phys, frames);
         if (err != QK_MMU_OK) return map_err(err);

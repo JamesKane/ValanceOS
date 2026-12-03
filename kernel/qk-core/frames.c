@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// Physical frame bump allocator.
+// Physical frame allocator: bump runs + O(1) in-page free list.
 #include "qk_core.h"
 
 void qk_frames_init(QkFrames *f) {
     f->n = 0;
     f->taken = 0;
+    f->free_head = 0;
+    f->free_count = 0;
 }
 
 void qk_frames_add(QkFrames *f, uint64_t base, uint64_t len) {
@@ -16,7 +18,15 @@ void qk_frames_add(QkFrames *f, uint64_t base, uint64_t len) {
     }
 }
 
-bool qk_frames_take(QkFrames *f, uint64_t *out_page) {
+bool qk_frames_take(QkFrames *f, const QkPhys *phys, uint64_t *out_page) {
+    if (f->free_head != 0 && phys != nullptr) {
+        uint64_t p = f->free_head;
+        f->free_head = phys->read(phys->ctx, p, 0);
+        --f->free_count;
+        ++f->taken;
+        *out_page = p;
+        return true;
+    }
     for (size_t i = 0; i < f->n; ++i) {
         if (f->runs[i].next < f->runs[i].end) {
             uint64_t p = f->runs[i].next;
@@ -29,8 +39,16 @@ bool qk_frames_take(QkFrames *f, uint64_t *out_page) {
     return false;
 }
 
+void qk_frames_put(QkFrames *f, const QkPhys *phys, uint64_t page) {
+    if (page == 0 || (page % QK_PAGE) != 0 || phys == nullptr) return;
+    phys->write(phys->ctx, page, 0, f->free_head);
+    f->free_head = page;
+    ++f->free_count;
+    if (f->taken > 0) --f->taken;
+}
+
 uint64_t qk_frames_left(const QkFrames *f) {
-    uint64_t sum = 0;
+    uint64_t sum = f->free_count;
     for (size_t i = 0; i < f->n; ++i) {
         sum += (f->runs[i].end - f->runs[i].next) / QK_PAGE;
     }

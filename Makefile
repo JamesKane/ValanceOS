@@ -79,6 +79,9 @@ QK_OBJS := \
 	$(BUILD)/kernel/load.o \
 	$(BUILD)/kernel/sched.o \
 	$(BUILD)/kernel/sys.o \
+	$(BUILD)/kernel/domains.o \
+	$(BUILD)/kernel/ipc.o \
+	$(BUILD)/kernel/lease.o \
 	$(BUILD)/kernel/bootimage.o \
 	$(BUILD)/kernel/sha256.o \
 	$(BUILD)/kernel/handoff.o \
@@ -98,6 +101,12 @@ $(BUILD)/kernel/load.o: kernel/qk-core/load.c | $(BUILD)/kernel
 $(BUILD)/kernel/sched.o: kernel/qk-core/sched.c | $(BUILD)/kernel
 	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
 $(BUILD)/kernel/sys.o: kernel/qk-core/sys.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/domains.o: kernel/qk-core/domains.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/ipc.o: kernel/qk-core/ipc.c | $(BUILD)/kernel
+	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
+$(BUILD)/kernel/lease.o: kernel/qk-core/lease.c | $(BUILD)/kernel
 	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
 $(BUILD)/kernel/bootimage.o: runtime/bootimage/bootimage.c | $(BUILD)/kernel
 	$(CROSS_CC) $(KERN_CFLAGS) -c $< -o $@
@@ -122,16 +131,28 @@ $(BUILD)/test/test_bootimage: runtime/bootimage/bootimage.c runtime/bootimage/sh
 $(BUILD)/test/test_handoff: runtime/handoff/handoff.c runtime/handoff/test_format.c | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
 
-$(BUILD)/test/test_qk_core: kernel/qk-core/frames.c kernel/qk-core/mmu.c kernel/qk-core/load.c kernel/qk-core/sched.c kernel/qk-core/sys.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c kernel/qk-core/test_core.c | $(BUILD)/test
+$(BUILD)/test/test_qk_core: kernel/qk-core/frames.c kernel/qk-core/mmu.c kernel/qk-core/load.c kernel/qk-core/sched.c kernel/qk-core/sys.c kernel/qk-core/domains.c runtime/bootimage/bootimage.c runtime/bootimage/sha256.c runtime/bootimage/write.c kernel/qk-core/test_core.c | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
+
+$(BUILD)/test/test_domains: kernel/qk-core/domains.c kernel/qk-core/test_domains.c | $(BUILD)/test
+	$(HOST_CC) $(HOST_CFLAGS) -DQK_CHECK_FLAWS $^ -o $@
+
+$(BUILD)/test/test_ipc: kernel/qk-core/domains.c kernel/qk-core/ipc.c kernel/qk-core/test_ipc.c | $(BUILD)/test
+	$(HOST_CC) $(HOST_CFLAGS) -DQK_CHECK_FLAWS $^ -o $@
+
+$(BUILD)/test/test_lease: kernel/qk-core/lease.c kernel/qk-core/test_lease.c | $(BUILD)/test
+	$(HOST_CC) $(HOST_CFLAGS) -DQK_CHECK_FLAWS $^ -o $@
 
 $(BUILD)/test/test_vcore: lib/vcore/wire.c lib/vcore/deposits.c lib/vcore/session.c lib/vcore/timers.c lib/vcore/test_vcore.c | $(BUILD)/test
 	$(HOST_CC) $(HOST_CFLAGS) $^ -o $@
 
-test: all $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/test_qk_core $(BUILD)/test/test_vcore
+test: all $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/test_qk_core $(BUILD)/test/test_domains $(BUILD)/test/test_ipc $(BUILD)/test/test_lease $(BUILD)/test/test_vcore
 	./$(BUILD)/test/test_bootimage
 	./$(BUILD)/test/test_handoff
 	./$(BUILD)/test/test_qk_core
+	./$(BUILD)/test/test_domains
+	./$(BUILD)/test/test_ipc
+	./$(BUILD)/test/test_lease
 	./$(BUILD)/test/test_vcore
 	python3 -I tools/vimage/test_real_elf.py $(BUILD)/vimage
 	python3 -I tools/machc/test.py

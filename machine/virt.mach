@@ -135,9 +135,9 @@ machine virt {
     budget 0
     image wait_forever
   }
-  domain stop_refused as StopRefused under root {
+  domain kill_parent as KillParent under root {
     budget 0
-    image stop_refused
+    image kill_parent
   }
   domain call_spin as CallSpin under root {
     budget 0
@@ -150,6 +150,16 @@ machine virt {
   domain regs_b as RegsB under root {
     budget 0
     image regs_b
+  }
+  domain ipc_server as IpcServer under root {
+    budget 0
+    image ipc_server
+    ep server Echo
+  }
+  domain ipc_client as IpcClient under root {
+    budget 0
+    image ipc_client
+    ep endpoint Echo
   }
   domain last as Last under root {
     budget 0

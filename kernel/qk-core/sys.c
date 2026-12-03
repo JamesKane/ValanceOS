@@ -1,13 +1,24 @@
 // SPDX-License-Identifier: BSD-2-Clause
-// Syscall, trap, and interrupt decoding.
+// Compact syscall (0..N), trap, and interrupt decoding.
 #include "qk_core.h"
 
-QkCall qk_sys_decode(uint64_t number, uint64_t a, uint64_t b) {
+QkCall qk_sys_decode(uint64_t number, uint64_t a, uint64_t b, uint64_t c) {
     switch (number) {
-    case QK_SYS_DEBUG: return (QkCall){ .kind = QK_CALL_DEBUG, .a = a, .b = b };
-    case QK_SYS_EXIT:  return (QkCall){ .kind = QK_CALL_EXIT, .a = a };
-    case QK_SYS_STOP:  return (QkCall){ .kind = QK_CALL_STOP, .a = a };
-    default:           return (QkCall){ .kind = QK_CALL_UNKNOWN };
+    case QK_SYS_EXIT:          return (QkCall){ .kind = QK_CALL_EXIT, .a = a };
+    case QK_SYS_DEBUG:         return (QkCall){ .kind = QK_CALL_DEBUG, .a = a, .b = b };
+    case QK_SYS_KILL:          return (QkCall){ .kind = QK_CALL_KILL, .a = a };
+    case QK_SYS_CLOSE:         return (QkCall){ .kind = QK_CALL_CLOSE, .a = a };
+    case QK_SYS_CALL:          return (QkCall){ .kind = QK_CALL_CALL, .a = a, .b = b, .c = c };
+    case QK_SYS_TRY_RECV:      return (QkCall){ .kind = QK_CALL_TRY_RECV, .a = a, .b = b };
+    case QK_SYS_REPLY:         return (QkCall){ .kind = QK_CALL_REPLY, .a = a, .b = b, .c = c };
+    case QK_SYS_SIGNAL_RAISE:  return (QkCall){ .kind = QK_CALL_SIGNAL_RAISE, .a = a };
+    case QK_SYS_WS_WATCH:      return (QkCall){ .kind = QK_CALL_WS_WATCH, .a = a, .b = b, .c = c };
+    case QK_SYS_WS_UNWATCH:    return (QkCall){ .kind = QK_CALL_WS_UNWATCH, .a = a, .b = b };
+    case QK_SYS_WS_WAIT:       return (QkCall){ .kind = QK_CALL_WS_WAIT, .a = a, .b = b };
+    case QK_SYS_LEASE_END:     return (QkCall){ .kind = QK_CALL_LEASE_END, .a = a };
+    case QK_SYS_LEASE_RELEASE: return (QkCall){ .kind = QK_CALL_LEASE_RELEASE, .a = a };
+    case QK_SYS_LEASE_DONE:    return (QkCall){ .kind = QK_CALL_LEASE_DONE, .a = a, .b = b };
+    default:                   return (QkCall){ .kind = QK_CALL_UNKNOWN };
     }
 }
 

@@ -4,15 +4,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
-[[maybe_unused]] static constexpr uint64_t SYS_DEBUG = 26;
-[[maybe_unused]] static constexpr uint64_t SYS_EXIT = 27;
-[[maybe_unused]] static constexpr uint64_t SYS_STOP = 28;
+[[maybe_unused]] static constexpr uint64_t SYS_EXIT = 0;
+[[maybe_unused]] static constexpr uint64_t SYS_DEBUG = 1;
+[[maybe_unused]] static constexpr uint64_t SYS_KILL = 2;
+[[maybe_unused]] static constexpr uint64_t SYS_CLOSE = 3;
+[[maybe_unused]] static constexpr uint64_t SYS_CALL = 4;
+[[maybe_unused]] static constexpr uint64_t SYS_TRY_RECV = 5;
+[[maybe_unused]] static constexpr uint64_t SYS_REPLY = 6;
+[[maybe_unused]] static constexpr uint64_t NO_GIFT = UINT32_MAX;
 [[maybe_unused]] static constexpr uint64_t REFUSED = UINT64_MAX;
 [[maybe_unused]] static constexpr uint64_t KERNEL_ADDR = 0x4800'0000ULL;
 [[maybe_unused]] static constexpr uint64_t UART_ADDR = 0x0900'0000ULL;
 [[maybe_unused]] static constexpr uint64_t GICD_ADDR = 0x0800'0000ULL;
 [[maybe_unused]] static constexpr uint64_t GICR_ADDR = 0x080a'0000ULL;
-[[maybe_unused]] static constexpr uint64_t NEVER_END = 3;
 
 #if defined(PROBE_dirty_regs)
 __asm__(
@@ -29,7 +33,7 @@ __asm__(
     "msr fpcr, x2\n"
     "mov x2, #(1 << 27)\n"
     "msr fpsr, x2\n"
-    "mov x8, #27\n"
+    "mov x8, #0\n"
     "mov x0, #0\n"
     "svc #0\n"
 );
@@ -60,7 +64,7 @@ __asm__(
     "2: mov x0, #2\nb 4f\n"
     "3: mov x0, #3\nb 4f\n"
     "5: mov x0, #4\n"
-    "4: mov x8, #27\nsvc #0\n"
+    "4: mov x8, #0\nsvc #0\n"
 );
 #elif defined(PROBE_call_keeps_regs)
 __asm__(
@@ -95,7 +99,7 @@ __asm__(
     "1: mov x0, #1\nb 4f\n"
     "2: mov x0, #2\nb 4f\n"
     "3: mov x0, #3\n"
-    "4: mov x8, #27\nsvc #0\n"
+    "4: mov x8, #0\nsvc #0\n"
 );
 #elif defined(PROBE_spin)
 __asm__(
@@ -140,6 +144,16 @@ __asm__(
 );
 #else
 
+[[maybe_unused]] static inline uint64_t syscall3(uint64_t n, uint64_t a, uint64_t b, uint64_t c, uint64_t *out1) {
+    register uint64_t x0 __asm__("x0") = a;
+    register uint64_t x1 __asm__("x1") = b;
+    register uint64_t x2 __asm__("x2") = c;
+    register uint64_t x8 __asm__("x8") = n;
+    __asm__ volatile("svc #0" : "+r"(x0), "+r"(x1), "+r"(x2) : "r"(x8) : "memory");
+    if (out1) *out1 = x1;
+    return x0;
+}
+
 [[maybe_unused]] static inline uint64_t syscall2(uint64_t n, uint64_t a, uint64_t b) {
     register uint64_t x0 __asm__("x0") = a;
     register uint64_t x1 __asm__("x1") = b;
@@ -182,11 +196,50 @@ __attribute__((noinline)) static uint64_t deeper(uint64_t n) {
 #elif defined(PROBE_hello)
     static const char MSG[] = "hello from EL0";
     say(MSG, sizeof(MSG) - 1);
-    while (true) syscall2(SYS_STOP, NEVER_END, 0);
+    // Wait 25 real timer preemption gaps (~7.8ms each, < 10ms slice) so regs_a, regs_b,
+    // spin, and call_spin run >= 15 slices and regs_a/regs_b finish before root kills survivors.
+    uint64_t freq = 0, last = 0;
+    __asm__ volatile("mrs %0, cntfrq_el0\nmrs %1, cntvct_el0" : "=r"(freq), "=r"(last));
+    uint64_t gap = freq >> 7;
+    uint64_t seen = 0;
+    while (seen < 25) {
+        uint64_t cur = 0;
+        __asm__ volatile("mrs %0, cntvct_el0" : "=r"(cur));
+        if (cur - last > gap) ++seen;
+        last = cur;
+    }
+    // Kill all surviving children (spin & call_spin) via our Child capability slots (2..40).
+    uint64_t killed = 0;
+    uint64_t first_killed_slot = 0;
+    for (uint64_t slot = 2; slot < 40; ++slot) {
+        if (syscall2(SYS_KILL, slot, 0) == 0) {
+            if (killed == 0) first_killed_slot = slot;
+            ++killed;
+        }
+    }
+    // Must have killed spin and call_spin, and a second kill on the same slot must be refused (stale).
+    if (killed != 2) sys_exit(10 + killed);
+    if (syscall2(SYS_KILL, first_killed_slot, 0) != REFUSED) sys_exit(20);
+    sys_exit(0);
 #elif defined(PROBE_call_spin)
     while (true) syscall2(1000, 0, 0);
-#elif defined(PROBE_stop_refused)
-    if (syscall2(SYS_STOP, 1000, 0) != REFUSED) sys_exit(1);
+#elif defined(PROBE_ipc_server)
+    // Slot 1 is Server<Echo>. Poll try_recv until ipc_client calls, then reply arg + 1.
+    uint64_t arg = 0;
+    while (syscall3(SYS_TRY_RECV, 1, 0, 0, &arg) == REFUSED) {}
+    if (arg != 0x1234) sys_exit(1);
+    if (syscall3(SYS_REPLY, 1, arg + 1, NO_GIFT, nullptr) != 0) sys_exit(2);
+    sys_exit(0);
+#elif defined(PROBE_ipc_client)
+    // Slot 1 is Client<Echo>. Blocking synchronous call; must receive 0x1235 back.
+    uint64_t ret = syscall3(SYS_CALL, 1, 0x1234, NO_GIFT, nullptr);
+    if (ret != 0x1235) sys_exit(1);
+    sys_exit(0);
+#elif defined(PROBE_kill_parent)
+    // A child holds no Child capability to its parent (or anything else): every kill must be refused.
+    for (uint64_t s = 0; s < 36; ++s) {
+        if (syscall2(SYS_KILL, s, 0) != REFUSED) sys_exit(1);
+    }
     sys_exit(0);
 #elif defined(PROBE_touch_gicd)
     *(volatile uint32_t *)(uintptr_t)GICD_ADDR = 0;
@@ -209,7 +262,7 @@ __attribute__((noinline)) static uint64_t deeper(uint64_t n) {
     if (syscall2(SYS_DEBUG, mp, 4) == REFUSED) sys_exit(2);
     sys_exit(0);
 #elif defined(PROBE_unknown_call)
-    static constexpr uint64_t CALLS[] = { 0, 1, 2, 14, 25, 29, 1000, UINT64_MAX };
+    static constexpr uint64_t CALLS[] = { 100, 101, 255, 1000, UINT64_MAX };
     for (size_t i = 0; i < sizeof(CALLS) / sizeof(CALLS[0]); ++i) {
         if (syscall2(CALLS[i], 0, 0) != REFUSED) sys_exit(1);
     }

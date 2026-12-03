@@ -12,14 +12,15 @@ work = tempfile.mkdtemp()
 # What must become of each domain, in the manifest's order. They share the CPU now, so
 # the order they end in is not this one.
 WANT = [
-    ("root", "stopped"), ("bad_pointers", "exit=0x0"), ("unknown_call", "exit=0x7"),
+    ("root", "exit=0x0"), ("bad_pointers", "exit=0x0"), ("unknown_call", "exit=0x7"),
     ("read_kernel", "killed=data at=0x48000000"), ("write_kernel", "killed=data at=0x48000000"), ("touch_uart", "killed=data at=0x9000000"),
     ("write_text", "killed=data"), ("write_rodata", "killed=data"), ("exec_data", "killed=instruction"), ("exec_stack", "killed=instruction"),
     ("privileged", "killed=illegal"), ("stack_overflow", "killed=data"), ("null_jump", "killed=instruction at=0x0"),
-    ("spoof", "exit=0x0"), ("dirty_regs", "exit=0x0"), ("spin", "running"), ("fresh_regs", "exit=0x0"), ("call_keeps_regs", "exit=0x0"),
+    ("spoof", "exit=0x0"), ("dirty_regs", "exit=0x0"), ("spin", "killed=parent"), ("fresh_regs", "exit=0x0"), ("call_keeps_regs", "exit=0x0"),
     ("mask_irq", "killed=illegal"), ("timer_off", "killed=illegal"), ("gic_off", "killed=illegal"),
     ("touch_gicd", "killed=data at=0x8000000"), ("touch_gicr", "killed=data at=0x80a0000"), ("wait_forever", "killed=other"),
-    ("stop_refused", "exit=0x0"), ("call_spin", "running"), ("regs_a", "exit=0x0"), ("regs_b", "exit=0x0"), ("last", "exit=0x0"),
+    ("kill_parent", "exit=0x0"), ("call_spin", "killed=parent"), ("regs_a", "exit=0x0"), ("regs_b", "exit=0x0"),
+    ("ipc_server", "exit=0x0"), ("ipc_client", "exit=0x0"), ("last", "exit=0x0"),
 ]
 # How often `regs_a`, `regs_b` and `spin` must really have been stopped. The programs
 # stop at 20 gaps in the clock, but a gap isn't a preemption: a busy host stops QEMU's
@@ -43,6 +44,9 @@ KERN_SRCS = [
     "kernel/qk-core/load.c",
     "kernel/qk-core/sched.c",
     "kernel/qk-core/sys.c",
+    "kernel/qk-core/domains.c",
+    "kernel/qk-core/ipc.c",
+    "kernel/qk-core/lease.c",
     "runtime/bootimage/bootimage.c",
     "runtime/bootimage/sha256.c",
     "runtime/handoff/handoff.c",
@@ -112,7 +116,10 @@ def boot(name, cpu, el2):
     for d in ("spin", "call_spin"):
         if slice and used(d) < slices(d) * int(slice[1], 16): problems.append(f"{d} was stopped early: {used(d)} ticks in {slices(d)} slices")
     if slices("spin") < STOPPED: problems.append(f"spin only ran {slices('spin')} slices")
-    if "QK-DONE intact=0x1" not in mine: problems.append("no QK-DONE intact=0x1")
+    done_line = next((l for l in mine if l.startswith("QK-DONE")), "")
+    if "intact=0x1" not in done_line: problems.append("no QK-DONE intact=0x1")
+    recl = re.search(r"reclaimed=(0x\w+)", done_line)
+    if not recl or int(recl[1], 16) < 200: problems.append(f"memory not reclaimed: {done_line}")
     if "[root] hello from EL0" not in lines: problems.append("root said nothing")
     if not any(l.startswith("[spoof] ") for l in lines): problems.append("the spoof wasn't marked")
     if any(l.startswith("[read_kernel]") for l in lines): problems.append("read_kernel got as far as printing")

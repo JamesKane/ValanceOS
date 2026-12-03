@@ -93,17 +93,27 @@ static QkPhys ram_phys(Ram *r) {
 }
 
 static void test_frames(void) {
+    Ram r = {};
+    QkPhys phys = ram_phys(&r);
     QkFrames f = {};
     qk_frames_init(&f);
     qk_frames_add(&f, 0, 3 * QK_PAGE);
     qk_frames_add(&f, 0x10'0800, 2 * QK_PAGE);
     CHECK(qk_frames_left(&f) == 3, "left=3");
     uint64_t p = 0;
-    CHECK(qk_frames_take(&f, &p) && p == QK_PAGE, "p1");
-    CHECK(qk_frames_take(&f, &p) && p == 2 * QK_PAGE, "p2");
-    CHECK(qk_frames_take(&f, &p) && p == 0x10'1000, "p3");
+    CHECK(qk_frames_take(&f, &phys, &p) && p == QK_PAGE, "p1");
+    CHECK(qk_frames_take(&f, &phys, &p) && p == 2 * QK_PAGE, "p2");
+    CHECK(qk_frames_take(&f, &phys, &p) && p == 0x10'1000, "p3");
     CHECK(qk_frames_left(&f) == 0 && f.taken == 3, "empty");
-    CHECK(!qk_frames_take(&f, &p), "none");
+    CHECK(!qk_frames_take(&f, &phys, &p), "none");
+    // Reclaim and reallocate
+    qk_frames_put(&f, &phys, 2 * QK_PAGE);
+    qk_frames_put(&f, &phys, QK_PAGE);
+    CHECK(qk_frames_left(&f) == 2 && f.taken == 1, "reclaimed 2");
+    CHECK(qk_frames_take(&f, &phys, &p) && p == QK_PAGE, "pop LIFO 1");
+    CHECK(qk_frames_take(&f, &phys, &p) && p == 2 * QK_PAGE, "pop LIFO 2");
+    CHECK(qk_frames_left(&f) == 0 && f.taken == 3, "reused");
+    ram_free(&r);
 }
 
 static void test_access_bits(void) {
@@ -193,6 +203,20 @@ static void test_mmu_and_load(void) {
     CHECK(qk_mmu_walk(uroot, FLOOR - 0x1000, &phys, &e), "stack top page");
     free(ibuf);
 
+    // Exact frame reclamation on qk_mmu_destroy_user
+    uint64_t before_free = qk_frames_left(&f);
+    uint64_t clone_u = 0;
+    CHECK(qk_mmu_clone_root(kroot, &phys, &f, &clone_u) == QK_MMU_OK, "clone for reclaim");
+    CHECK(bi_write_image(0x10'0010, 0x4000, parts, 3, &ibuf, &ilen) == BI_OK, "write_image reclaim");
+    CHECK(bi_image_parse(ibuf, ilen, &img) == BI_OK, "parse reclaim");
+    CHECK(qk_load(&img, clone_u, FLOOR, &phys, &f, &st) == QK_LOAD_OK, "load reclaim");
+    CHECK(qk_frames_left(&f) < before_free, "pages consumed");
+    qk_mmu_destroy_user(clone_u, FLOOR, &phys, &f);
+    CHECK(qk_frames_left(&f) == before_free, "exact 100%% frame reclaim: got %llu want %llu",
+          (unsigned long long)qk_frames_left(&f), (unsigned long long)before_free);
+    CHECK(qk_mmu_walk(kroot, 0x4800'0000, &phys, &e), "kernel mapping intact after destroy");
+    free(ibuf);
+
     // OverKernel check
     uint8_t z8[8] = {};
     BiPart hi = { FLOOR - 0x2000, 0x1000, BI_READ | BI_EXEC, z8, 8 };
@@ -266,10 +290,11 @@ static void test_sched_and_sys(void) {
     CHECK(qk_sched_slice(62'500'000, &ticks) && ticks == 625'000, "slice");
     CHECK(!qk_sched_slice(99, &ticks), "slow");
 
-    CHECK(qk_sys_decode(QK_SYS_DEBUG, 5, 6).kind == QK_CALL_DEBUG, "debug");
-    CHECK(qk_sys_decode(QK_SYS_EXIT, 3, 0).kind == QK_CALL_EXIT, "exit");
-    CHECK(qk_sys_decode(QK_SYS_STOP, 3, 0).kind == QK_CALL_STOP, "stop");
-    CHECK(qk_sys_decode(0, 0, 0).kind == QK_CALL_UNKNOWN, "unknown");
+    CHECK(qk_sys_decode(QK_SYS_DEBUG, 5, 6, 0).kind == QK_CALL_DEBUG, "debug");
+    CHECK(qk_sys_decode(QK_SYS_EXIT, 3, 0, 0).kind == QK_CALL_EXIT, "exit");
+    CHECK(qk_sys_decode(QK_SYS_KILL, 2, 0, 0).kind == QK_CALL_KILL, "kill");
+    CHECK(qk_sys_decode(QK_SYS_CLOSE, 1, 0, 0).kind == QK_CALL_CLOSE, "close");
+    CHECK(qk_sys_decode(1000, 0, 0, 0).kind == QK_CALL_UNKNOWN, "unknown");
     CHECK(qk_sys_classify(0x15ULL << 26).kind == QK_TRAP_CALL, "call");
     CHECK(qk_sys_classify(0x24ULL << 26).kind == QK_TRAP_DATA, "data");
     CHECK(qk_sys_interrupt(27).kind == QK_IRQ_TIMER, "timer");

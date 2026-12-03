@@ -34,7 +34,7 @@ static inline size_t tbl_index(uint64_t va, unsigned level) {
 
 enum QkMmuErr qk_mmu_new_root(const QkPhys *phys, QkFrames *frames, uint64_t *out_root) {
     uint64_t t = 0;
-    if (!qk_frames_take(frames, &t)) return QK_MMU_MEMORY;
+    if (!qk_frames_take(frames, phys, &t)) return QK_MMU_MEMORY;
     phys->zero(phys->ctx, t);
     *out_root = t;
     return QK_MMU_OK;
@@ -52,7 +52,7 @@ enum QkMmuErr qk_mmu_map(uint64_t root, uint64_t va, uint64_t pa, enum QkAccess 
             table = e & ADDR;
         } else {
             uint64_t t = 0;
-            if (!qk_frames_take(frames, &t)) return QK_MMU_MEMORY;
+            if (!qk_frames_take(frames, phys, &t)) return QK_MMU_MEMORY;
             phys->zero(phys->ctx, t);
             phys->write(phys->ctx, table, i, t | VALID | TABLE);
             table = t;
@@ -64,9 +64,25 @@ enum QkMmuErr qk_mmu_map(uint64_t root, uint64_t va, uint64_t pa, enum QkAccess 
     return QK_MMU_OK;
 }
 
+bool qk_mmu_unmap(uint64_t root, uint64_t va, const QkPhys *phys, uint64_t *out_pa) {
+    if ((va % QK_PAGE) != 0 || (va >> 48) != 0) return false;
+    uint64_t table = root;
+    for (unsigned level = 0; level < 3; ++level) {
+        uint64_t e = phys->read(phys->ctx, table, tbl_index(va, level));
+        if ((e & VALID) == 0) return false;
+        table = e & ADDR;
+    }
+    size_t i = tbl_index(va, 3);
+    uint64_t e = phys->read(phys->ctx, table, i);
+    if ((e & VALID) == 0) return false;
+    phys->write(phys->ctx, table, i, 0);
+    if (out_pa) *out_pa = e & ADDR;
+    return true;
+}
+
 static enum QkMmuErr copy_level(uint64_t from, unsigned level, const QkPhys *phys, QkFrames *frames, uint64_t *out) {
     uint64_t to = 0;
-    if (!qk_frames_take(frames, &to)) return QK_MMU_MEMORY;
+    if (!qk_frames_take(frames, phys, &to)) return QK_MMU_MEMORY;
     phys->zero(phys->ctx, to);
     for (size_t i = 0; i < 512; ++i) {
         uint64_t e = phys->read(phys->ctx, from, i);
@@ -86,6 +102,39 @@ static enum QkMmuErr copy_level(uint64_t from, unsigned level, const QkPhys *phy
 
 enum QkMmuErr qk_mmu_clone_root(uint64_t src, const QkPhys *phys, QkFrames *frames, uint64_t *out_root) {
     return copy_level(src, 0, phys, frames, out_root);
+}
+
+void qk_mmu_destroy_user(uint64_t root, uint64_t floor, const QkPhys *phys, QkFrames *frames) {
+    if (root == 0) return;
+    for (size_t i0 = 0; i0 < 512; ++i0) {
+        uint64_t e0 = phys->read(phys->ctx, root, i0);
+        if ((e0 & VALID) == 0) continue;
+        uint64_t l1 = e0 & ADDR;
+        uint64_t va0 = (uint64_t)i0 << 39;
+        for (size_t i1 = 0; i1 < 512; ++i1) {
+            uint64_t e1 = phys->read(phys->ctx, l1, i1);
+            if ((e1 & VALID) == 0) continue;
+            uint64_t l2 = e1 & ADDR;
+            uint64_t va1 = va0 | ((uint64_t)i1 << 30);
+            for (size_t i2 = 0; i2 < 512; ++i2) {
+                uint64_t e2 = phys->read(phys->ctx, l2, i2);
+                if ((e2 & VALID) == 0) continue;
+                uint64_t va2 = va1 | ((uint64_t)i2 << 21);
+                if (va2 >= floor) continue; // Shared kernel L3 table.
+                uint64_t l3 = e2 & ADDR;
+                for (size_t i3 = 0; i3 < 512; ++i3) {
+                    uint64_t e3 = phys->read(phys->ctx, l3, i3);
+                    if ((e3 & VALID) != 0) {
+                        qk_frames_put(frames, phys, e3 & ADDR);
+                    }
+                }
+                qk_frames_put(frames, phys, l3);
+            }
+            qk_frames_put(frames, phys, l2);
+        }
+        qk_frames_put(frames, phys, l1);
+    }
+    qk_frames_put(frames, phys, root);
 }
 
 bool qk_mmu_walk(uint64_t root, uint64_t va, const QkPhys *phys, uint64_t *out_entry) {

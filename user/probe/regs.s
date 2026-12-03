@@ -87,5 +87,5 @@ _start:
 15: mov x0, #5
     b 19f
 16: mov x0, #6
-19: mov x8, #27
+19: mov x8, #0
     svc #0
