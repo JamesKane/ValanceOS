@@ -5,6 +5,7 @@
 #include "../../runtime/manifest/manifest.h"
 #include "../qk-core/qk_arch.h"
 #include "../qk-core/qk_core.h"
+#include "aarch64.h"
 
 extern const Manifest MANIFEST;
 extern void run_user(void);
@@ -13,7 +14,6 @@ void *memcpy(void *dst, const void *src, size_t n);
 void *memset(void *dst, int c, size_t n);
 
 static constexpr uint64_t UART = 0x0900'0000ULL;
-static constexpr uint32_t TIMER_LINE = 27;
 
 static constexpr size_t SP = 31;
 static constexpr size_t PC = 32;
@@ -149,16 +149,16 @@ void qk_arch_init_irq(void) {
     while ((read32(rd + 0x14) & 4u) != 0) {}
 
     uint64_t sgi = rd + 0x10000ULL;
-    uint32_t bit = 1u << TIMER_LINE;
+    uint32_t bit = 1u << AARCH64_TIMER_LINE;
 #ifdef QK_SPOIL
     write32(sgi + 0x80, read32(sgi + 0x80) & ~bit);
-    write32(sgi + 0xc04, read32(sgi + 0xc04) | (2u << ((TIMER_LINE - 16) * 2)));
-    *(volatile uint8_t *)(uintptr_t)(sgi + 0x400 + TIMER_LINE) = 0xffu;
+    write32(sgi + 0xc04, read32(sgi + 0xc04) | (2u << ((AARCH64_TIMER_LINE - 16) * 2)));
+    *(volatile uint8_t *)(uintptr_t)(sgi + 0x400 + AARCH64_TIMER_LINE) = 0xffu;
     __asm__ volatile("msr cntkctl_el1, %0\nmsr icc_ctlr_el1, %1" ::"r"(0x303ULL), "r"(2ULL));
 #endif
     write32(sgi + 0x80, read32(sgi + 0x80) | bit);
-    write32(sgi + 0xc04, read32(sgi + 0xc04) & ~(2u << ((TIMER_LINE - 16) * 2)));
-    *(volatile uint8_t *)(uintptr_t)(sgi + 0x400 + TIMER_LINE) = 0x80u;
+    write32(sgi + 0xc04, read32(sgi + 0xc04) & ~(2u << ((AARCH64_TIMER_LINE - 16) * 2)));
+    *(volatile uint8_t *)(uintptr_t)(sgi + 0x400 + AARCH64_TIMER_LINE) = 0x80u;
     write32(sgi + 0x100, bit);
 
     uint64_t tmp = 0;

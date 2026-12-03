@@ -2,6 +2,7 @@
 // machc: machine descriptions in, checked C23 manifests and reports out.
 //   machc <machine-dir> <out-dir>          generate every chip
 //   machc --check <file> <machine-dir>     check one chip, print its errors
+#include "../../runtime/manifest/chips.h"
 #include <ctype.h>
 #include <errno.h>
 #include <inttypes.h>
@@ -2008,10 +2009,9 @@ int main(int argc, char **argv) {
     Class *classes = load_classes(dir, &nclasses);
     char *maps = xasprintf("%s/maps", dir);
 
-    static const char *const CHIPS[5] = { "sky1", "q8b", "k3", "virt", "virt_rv64" };
     size_t bad = 0;
-    for (size_t i = 0; i < 5; ++i) {
-        const char *name = CHIPS[i];
+    for (size_t i = 0; i < VALANCE_CHIPS_LEN; ++i) {
+        const char *name = VALANCE_CHIPS[i].name;
         char *path = xasprintf("%s/%s.mach", dir, name);
         NodeVec nodes = load_file(path);
         free(path);

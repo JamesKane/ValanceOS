@@ -15,12 +15,9 @@ void *memset(void *dst, int c, size_t n);
 static constexpr uint64_t UART = 0x1000'0000ULL;
 static constexpr uint64_t TIMEBASE_HZ = 10'000'000ULL;
 static constexpr uint64_t SATP_SV39 = 8ULL << 60;
-static constexpr uint64_t SSTATUS_SIE = 1ULL << 1;
 static constexpr uint64_t SSTATUS_SPIE = 1ULL << 5;
-static constexpr uint64_t SSTATUS_SPP = 1ULL << 8;
-static constexpr uint64_t SSTATUS_FS_MASK = 3ULL << 13;
 static constexpr uint64_t SSTATUS_FS_INIT = 1ULL << 13;
-static constexpr uint64_t SSTATUS_SUM = 1ULL << 18;
+static constexpr uint64_t SSTATUS_UXL_MASK = 3ULL << 32;
 static constexpr uint64_t SIE_STIE = 1ULL << 5;
 
 static constexpr size_t REG_SP = 2;
@@ -123,11 +120,10 @@ void qk_arch_idle_hint(void) {
 
 void qk_arch_ctx_init(QkUserCtx *ctx, uint64_t pc, uint64_t sp) {
     memset(ctx, 0, sizeof(*ctx));
-    uint64_t sstatus = 0;
-    __asm__ volatile("csrr %0, sstatus" : "=r"(sstatus));
-    // Preserve UXL and other architectural fields; clear SPP, SIE, SUM, FS, then set SPIE + FS=Initial.
-    sstatus &= ~(SSTATUS_SIE | SSTATUS_SPP | SSTATUS_SUM | SSTATUS_FS_MASK);
-    sstatus |= SSTATUS_SPIE | SSTATUS_FS_INIT;
+    uint64_t live = 0;
+    __asm__ volatile("csrr %0, sstatus" : "=r"(live));
+    // Preserve only UXL from live sstatus so MXR, UBE, VS, SUM, SPP, SIE never leak into U-mode.
+    uint64_t sstatus = (live & SSTATUS_UXL_MASK) | SSTATUS_SPIE | SSTATUS_FS_INIT;
     ctx->words[REG_SP] = sp;
     ctx->words[REG_SEPC] = pc;
     ctx->words[REG_SSTATUS] = sstatus;
@@ -193,5 +189,5 @@ uint64_t rv_user_trap(void) {
     qk_rt_field("stval", stval);
     qk_rt_field("sepc", sepc);
     qk_rt_put("\r\n");
-    qk_arch_power_off(1);
+    qk_arch_power_off(qk_rt_level());
 }

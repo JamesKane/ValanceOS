@@ -176,6 +176,8 @@ static volatile uint64_t ZEROS[8192];
     if (bi_bundle_for_chip_cstr(&b, "virt") != BI_OK) fail("the wrong chip", level);
 #elif defined(__riscv)
     if (bi_bundle_for_chip_cstr(&b, "virt_rv64") != BI_OK) fail("the wrong chip", level);
+#else
+#error "unsupported architecture"
 #endif
     if (!bi_bundle_find_cstr(&b, "kernel", nullptr)) fail("no kernel in the bundle", level);
 

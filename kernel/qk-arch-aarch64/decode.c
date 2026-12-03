@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Pure AArch64 ESR_EL1 and GICv3 INTID classification (host-testable, no asm).
 #include "../qk-core/qk_core.h"
-
-static constexpr uint32_t AARCH64_TIMER_LINE = 27;
+#include "aarch64.h"
 
 enum QkTrapKind qk_arch_classify_trap(uint64_t esr) {
     uint8_t ec = (uint8_t)((esr >> 26) & 0x3fu);

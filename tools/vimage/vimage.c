@@ -3,14 +3,13 @@
 //   vimage <chip> <out> name=program[:stack-bytes] ...
 //   vimage --list <bundle>
 #include "../../runtime/bootimage/write.h"
+#include "../../runtime/manifest/chips.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static constexpr uint64_t DEFAULT_STACK = 64 * 1024;
-static constexpr uint16_t EM_AARCH64 = 183;
-static constexpr uint16_t EM_RISCV = 243;
 static constexpr uint16_t ET_EXEC = 2;
 static constexpr uint32_t PT_LOAD = 1;
 static constexpr uint32_t PT_DYNAMIC = 2;
@@ -109,17 +108,21 @@ static int cmp_load(const void *a, const void *b) {
     return 0;
 }
 
+static const char *machine_name(uint16_t m) {
+    if (m == CHIP_ELF_AARCH64) return "aarch64";
+    if (m == CHIP_ELF_RISCV64) return "riscv64";
+    return "unknown";
+}
+
 static uint16_t chip_expected_machine(const char *chip) {
-    if (strcmp(chip, "sky1") == 0 || strcmp(chip, "q8b") == 0 || strcmp(chip, "virt") == 0) {
-        return EM_AARCH64;
-    }
-    if (strcmp(chip, "k3") == 0 || strcmp(chip, "virt_rv64") == 0) {
-        return EM_RISCV;
+    for (size_t i = 0; i < VALANCE_CHIPS_LEN; ++i) {
+        if (strcmp(chip, VALANCE_CHIPS[i].name) == 0) return VALANCE_CHIPS[i].elf_machine;
     }
     return 0;
 }
 
-static bool pack_elf(const char *path, uint64_t stack, uint16_t *bundle_machine, uint8_t **out_buf, size_t *out_len) {
+static bool pack_elf(const char *path, const char *chip, uint16_t expected_machine, uint64_t stack,
+                     uint8_t **out_buf, size_t *out_len) {
     size_t len = 0;
     uint8_t *b = read_file_all(path, &len);
     if (!b) return false;
@@ -150,15 +153,14 @@ static bool pack_elf(const char *path, uint64_t stack, uint16_t *bundle_machine,
         free(b);
         return false;
     }
-    if (e_machine != EM_AARCH64 && e_machine != EM_RISCV) {
+    if (e_machine != CHIP_ELF_AARCH64 && e_machine != CHIP_ELF_RISCV64) {
         fprintf(stderr, "vimage: %s: not aarch64 or riscv64\n", path);
         free(b);
         return false;
     }
-    if (*bundle_machine == 0) {
-        *bundle_machine = e_machine;
-    } else if (*bundle_machine != e_machine) {
-        fprintf(stderr, "vimage: %s: architecture does not match chip or bundle\n", path);
+    if (e_machine != expected_machine) {
+        fprintf(stderr, "vimage: %s: %s ELF does not match chip %s (expected %s)\n",
+                path, machine_name(e_machine), chip, machine_name(expected_machine));
         free(b);
         return false;
     }
@@ -309,13 +311,17 @@ int main(int argc, char **argv) {
     }
     const char *chip = argv[1];
     const char *out_path = argv[2];
+    uint16_t expected_machine = chip_expected_machine(chip);
+    if (expected_machine == 0) {
+        fprintf(stderr, "vimage: %s: unknown chip\n", chip);
+        return 1;
+    }
     size_t n = (size_t)(argc - 3);
     BiBundleInput *inputs = calloc(n, sizeof(*inputs));
     char **names = calloc(n, sizeof(*names));
     uint8_t **bufs = calloc(n, sizeof(*bufs));
 
     bool ok = true;
-    uint16_t bundle_machine = chip_expected_machine(chip);
     for (size_t i = 0; i < n; ++i) {
         const char *arg = argv[3 + i];
         const char *eq = strchr(arg, '=');
@@ -353,7 +359,7 @@ int main(int argc, char **argv) {
         }
 
         size_t ilen = 0;
-        if (!pack_elf(path, stack, &bundle_machine, &bufs[i], &ilen)) {
+        if (!pack_elf(path, chip, expected_machine, stack, &bufs[i], &ilen)) {
             free(path);
             ok = false;
             break;
