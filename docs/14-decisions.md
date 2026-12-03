@@ -52,7 +52,7 @@ Things nobody has designed yet, in rough order of how soon they bite.
 | A per-client limit on a server's table, so a full table can't block other callers | M1 | `kernel/04` |
 | The rest of Q8B and K3 in `machc`, and their manifests | M1 | qOS 06 |
 | Sky1's manifest: real budgets | M1 | `kernel/06` |
-| The object graph, budgets, and a high-half kernel. Nothing blocks yet, so there's no idle | M2 | `kernel/09` |
+| Budgets, lease deadlines, blocking `recv` with a direct switch, and a high-half kernel. The object graph is in | M2 | `kernel/09` |
 | Whether the handoff's cache cleaning is right: QEMU can't show it, and dirty lines in free memory aren't cleaned | M7 | `kernel/08` |
 | Signing the boot image: the digest finds corruption, not forgery (G.12) | M4 | `kernel/07` |
 | Device manager interfaces, and how PCIe enumeration meets the supply server | M3 | G.8 |
@@ -76,3 +76,4 @@ Ruled by the owner on 2026-11-05.
 | V-21 | Clean-room gap in `machine/` | **Closed.** Sky1's power-domain numbers are in `sky1-soc/01` 1.3.3, and K3's names and MPXY channel are in its `GPL-2.0 OR MIT` devicetree, under MIT. Neither GPL-only header is needed. X.13 allows BSD and MIT sources directly, so no separate session was ever required |
 | V-22 | How a note reaches a domain without holding the sender | **A one-way `Link` per domain, funded by the parent,** which gives the child's page away and keeps a read-only view. Posting never blocks: the same note coalesces, and a full ring of different ones is `Busy` |
 | V-27 | Implementation language (2026-12-03) | **Modern C23 (`-std=c23`)**, replacing Rust across all active code (`runtime/`, `tools/`, `lib/vcore`, `boot/`, `kernel/`, `user/probe`). Decided from `../klinux/spike-summary.md`: C23 won on kernel IPC speed (159 vs 213 ring-0 cycles per send; 1,613 vs 1,786 per round trip), produced the smallest `.text` (16.5 KB vs 33.3 KB), required zero runtime hooks, and kept exhaustive per-operation coverage via tagged unions + `-Wswitch-enum -Werror -fno-jump-tables`. Historical `experiments/` remain untouched |
+| V-28 | Who has authority over a kernel object (2026-12-03) | **The capability, and nothing else.** No object records an owner: an Endpoint is served by whoever holds its one server capability, a WaitSet wakes whoever sleeps on it, both can be given away, and an object is freed with the capability that stands for it. Callers queue first come, first served. Generations are 32 bits and a slot at its last one is retired. Only pages an address space owns are freed with it. Chosen over binding an Endpoint to its first server, which would stop a supervisor handing a listening Endpoint to a restarted service (`kernel/09`) |

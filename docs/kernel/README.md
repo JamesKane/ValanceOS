@@ -10,7 +10,7 @@ a Qualcomm SC8280XP (Radxa Dragon Q8B) and a RISC-V SpacemiT K3 (Banana Pi
 BPI-SM10) as the check on it. The goal is to find the right object model, and a systems language that
 can express and enforce it.
 
-**Status:** the first C23 kernel (`kernel/qk-core` + `kernel/qk-arch-aarch64`) boots on real UEFI firmware under QEMU and shares one CPU between 29 hostile EL0 programs (`make test-kernel`), with `machc` emitting checked C23 manifests. Nothing has run on bare-metal hardware yet. Documents 01–06 preserve the original qOS model, language probe, and Rust design pass.
+**Status:** the first C23 kernel (`kernel/qk-core` + `kernel/qk-arch-aarch64`) boots on real UEFI firmware under QEMU and shares one CPU between 31 EL0 programs, most of them hostile (`make test-kernel`), with `machc` emitting checked C23 manifests. The object graph is in, with a capability as the only authority (V-28, [09](09-qk.md)). Nothing has run on bare-metal hardware yet. Documents 01–06 preserve the original qOS model, language probe, and Rust design pass.
 
 ## The argument so far
 
