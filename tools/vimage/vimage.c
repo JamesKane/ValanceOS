@@ -215,7 +215,7 @@ static bool pack_elf(const char *path, uint64_t stack, uint8_t **out_buf, size_t
     free(b);
 
     if (ok) {
-        qsort(loads, nloads, sizeof(*loads), cmp_load);
+        if (nloads > 0) qsort(loads, nloads, sizeof(*loads), cmp_load);
         BiPart *parts = calloc(nloads ? nloads : 1, sizeof(*parts));
         for (size_t i = 0; i < nloads; ++i) {
             parts[i] = (BiPart){
@@ -318,7 +318,8 @@ int main(int argc, char **argv) {
             char *endp = nullptr;
             errno = 0;
             unsigned long long v = strtoull(colon + 1, &endp, 10);
-            if (errno != 0 || endp == colon + 1 || *endp != '\0') {
+            // strtoull would take a space or a sign first: a stack is digits only.
+            if (colon[1] < '0' || colon[1] > '9' || errno != 0 || *endp != '\0') {
                 fprintf(stderr, "vimage: %s: a stack is a number of bytes\n", arg);
                 ok = false;
                 break;

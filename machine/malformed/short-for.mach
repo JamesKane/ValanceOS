@@ -1,0 +1,7 @@
+# expect: for needs 4 words
+machine t {
+  for i in 0x0..0x2 {
+    block b{i} {i} 1
+  }
+  for
+}

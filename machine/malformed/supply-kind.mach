@@ -1,0 +1,7 @@
+# expect: supply kind banana
+machine tchip {
+  isa aarch64
+  coverage complete
+  supply always power root
+  supply foo banana root
+}

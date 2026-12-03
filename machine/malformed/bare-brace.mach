@@ -1,0 +1,5 @@
+# expect: a line with no words
+machine t {
+  {
+  }
+}

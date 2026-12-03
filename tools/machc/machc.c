@@ -156,16 +156,29 @@ static char *read_file_text(const char *path, bool required) {
         }
         return nullptr;
     }
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    rewind(f);
-    char *buf = xmalloc((size_t)sz + 1);
-    if (sz > 0 && fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+    // Read to the end rather than ask for a size: a pipe has none.
+    size_t len = 0, cap = 4096;
+    char *buf = xmalloc(cap);
+    for (;;) {
+        size_t got = fread(buf + len, 1, cap - len - 1, f);
+        len += got;
+        if (got == 0) break;
+        if (len + 1 == cap) {
+            cap *= 2;
+            buf = xrealloc(buf, cap);
+        }
+    }
+    if (ferror(f)) {
         fprintf(stderr, "machc: %s: read failed\n", path);
         exit(2);
     }
-    buf[sz] = '\0';
     fclose(f);
+    buf[len] = '\0';
+    // The text is handled as a C string. A NUL would silently end the file early.
+    if (strlen(buf) != len) {
+        fprintf(stderr, "machc: %s: a NUL byte in the text\n", path);
+        exit(2);
+    }
     return buf;
 }
 
@@ -344,10 +357,122 @@ static void subst_nodes(NodeVec *nv, const char *var, const char *val) {
 
 static bool parse_num(const char *s, uint64_t *out);
 
+[[noreturn]] [[gnu::format(printf, 2, 3)]] static void die_line(size_t line, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    fprintf(stderr, "machc: line %zu: ", line);
+    vfprintf(stderr, fmt, ap);
+    fprintf(stderr, "\n");
+    va_end(ap);
+    exit(2);
+}
+
+// What may start a line in one place, and the fewest words such a line has. Every
+// reader below indexes a line's words on the strength of this check.
+typedef struct {
+    const char *word;
+    size_t min;
+} Shape;
+
+static void need_shape(const Node *k, const Shape *table, size_t n, const char *where) {
+    if (k->head.len == 0) die_line(k->line, "a line with no words");
+    for (size_t i = 0; i < n; ++i) {
+        if (strcmp(k->head.items[0], table[i].word) != 0) continue;
+        if (k->head.len < table[i].min) die_line(k->line, "%s needs %zu words", table[i].word, table[i].min);
+        return;
+    }
+    die_line(k->line, "unknown%s: %s", where, k->head.items[0]);
+}
+#define NEED_SHAPE(k, table, where) need_shape((k), (table), sizeof(table) / sizeof((table)[0]), (where))
+
+static const Shape IN_MACHINE[] = {
+    { "isa", 2 },
+    { "ids", 2 },
+    { "limit", 3 },
+    { "block", 4 },
+    { "nests", 3 },
+    { "coverage", 2 },
+    { "unclaimed", 2 },
+    { "supply", 3 },
+    { "instance", 2 },
+    { "class", 2 },
+    { "wire", 2 },
+    { "protocol", 1 },
+    { "sequence", 1 },
+    { "domain", 2 },
+    { "reexport", 2 },
+    { "rust", 1 },
+    { "idle", 1 },
+    { "timer", 1 },
+    { "critical", 1 },
+};
+static const Shape IN_INSTANCE[] = {
+    { "regs", 3 },
+    { "needs", 1 },
+    { "domain", 2 },
+    { "master", 2 },
+    { "translator", 1 },
+    { "group", 1 },
+    { "sees", 1 },
+    { "snoops", 1 },
+    { "within", 2 },
+    { "addr-or", 2 },
+    { "param", 3 },
+    { "source", 1 },
+    { "lines", 2 },
+    { "streams", 1 },
+};
+static const Shape IN_CLASS[] = {
+    { "reg", 4 },
+    { "bits", 2 },
+    { "values", 2 },
+    { "quiet", 3 },
+    { "params", 2 },
+    { "lifecycle", 1 },
+};
+// A grant is `name kind ...`: these go by the second word, and count the whole line.
+static const Shape GRANTS[] = {
+    { "own", 3 },
+    { "port", 3 },
+    { "memory", 4 },
+    { "buffer", 3 },
+    { "ring", 4 },
+    { "endpoint", 3 },
+    { "server", 3 },
+    { "trap", 3 },
+    { "window", 2 },
+    { "received", 3 },
+    { "seq", 2 },
+    { "value", 2 },
+};
+
+static void need_domain_shape(const Node *d) {
+    for (size_t i = 0; i < d->kids.len; ++i) {
+        const Node *g = &d->kids.items[i];
+        if (g->head.len == 0) die_line(g->line, "a line with no words");
+        const char *f0 = g->head.items[0];
+        if (strcmp(f0, "budget") == 0 || strcmp(f0, "image") == 0) {
+            if (g->head.len < 2) die_line(g->line, "%s needs 2 words", f0);
+            continue;
+        }
+        if (g->head.len < 2) die_line(g->line, "a grant needs a kind");
+        bool known = false;
+        for (size_t t = 0; t < sizeof(GRANTS) / sizeof(GRANTS[0]); ++t) {
+            if (strcmp(g->head.items[1], GRANTS[t].word) != 0) continue;
+            if (g->head.len < GRANTS[t].min) die_line(g->line, "a %s grant needs %zu words", GRANTS[t].word, GRANTS[t].min);
+            known = true;
+        }
+        if (!known) die_line(g->line, "unknown grant: %s", g->head.items[1]);
+    }
+}
+
 static NodeVec expand_nodes(NodeVec nv) {
     NodeVec out = {};
     for (size_t i = 0; i < nv.len; ++i) {
         Node *n = &nv.items[i];
+        if (n->head.len > 0 && n->head.len < 4 && strcmp(n->head.items[0], "for") == 0) {
+            die_line(n->line, "for needs 4 words");
+        }
         if (n->head.len >= 4 && strcmp(n->head.items[0], "for") == 0) {
             char *var = xasprintf("{%s}", n->head.items[1]);
             const char *dots = strstr(n->head.items[3], "..");
@@ -407,6 +532,7 @@ static bool parse_num(const char *s, uint64_t *out) {
         uint64_t va = 0, vb = 0;
         bool ok = parse_num(a, &va) && parse_num(p + 2, &vb);
         free(a);
+        if (ok && vb >= 64) return false;
         if (ok) *out = va << vb;
         return ok;
     }
@@ -426,20 +552,25 @@ static bool parse_num(const char *s, uint64_t *out) {
         if (ok) *out = va * vb;
         return ok;
     }
-    char clean[128];
-    size_t n = 0;
-    for (const char *q = s; *q && n + 1 < sizeof(clean); ++q) {
-        if (*q != '_') clean[n++] = *q;
+    // Only `0x` and hex digits, or decimal digits, with `_` between them. strtoull
+    // alone would also take a sign, a second prefix, spaces, and an empty `0x`.
+    bool hex = (s[0] == '0' && s[1] == 'x');
+    uint64_t v = 0;
+    size_t digits = 0;
+    for (const char *q = hex ? s + 2 : s; *q; ++q) {
+        if (*q == '_') continue;
+        uint64_t d = 0;
+        if (*q >= '0' && *q <= '9') d = (uint64_t)(*q - '0');
+        else if (hex && *q >= 'a' && *q <= 'f') d = (uint64_t)(*q - 'a') + 10;
+        else if (hex && *q >= 'A' && *q <= 'F') d = (uint64_t)(*q - 'A') + 10;
+        else return false;
+        uint64_t base = hex ? 16 : 10;
+        if (v > (UINT64_MAX - d) / base) return false;
+        v = v * base + d;
+        ++digits;
     }
-    clean[n] = '\0';
-    if (n == 0) return false;
-    char *end = nullptr;
-    errno = 0;
-    unsigned long long v = (strncmp(clean, "0x", 2) == 0 || strncmp(clean, "0X", 2) == 0)
-                               ? strtoull(clean + 2, &end, 16)
-                               : strtoull(clean, &end, 10);
-    if (errno != 0 || end == clean || *end != '\0') return false;
-    *out = (uint64_t)v;
+    if (digits == 0) return false;
+    *out = v;
     return true;
 }
 
@@ -564,13 +695,16 @@ typedef struct {
 } Chip;
 
 static Class class_of(const Node *n) {
+    if (n->head.len < 2) die_line(n->line, "class needs 2 words");
     Class c = { .name = xstrdup(n->head.items[1]) };
     if (n->head.len >= 3 && strcmp(n->head.items[2], "opaque") == 0) {
+        if (n->head.len < 4) die_line(n->line, "an opaque class needs 4 words");
         c.opaque = true;
         return c;
     }
     for (size_t i = 0; i < n->kids.len; ++i) {
         const Node *k = &n->kids.items[i];
+        NEED_SHAPE(k, IN_CLASS, " in class");
         const char *h0 = k->head.items[0];
         if (strcmp(h0, "reg") == 0) {
             c.regs = xrealloc(c.regs, (c.regs_len + 1) * sizeof(*c.regs));
@@ -581,6 +715,7 @@ static Class class_of(const Node *n) {
             c.params_trait = xstrdup(k->head.items[1]);
             for (size_t j = 2; j < k->head.len; ++j) {
                 const char *colon = strchr(k->head.items[j], ':');
+                if (!colon) die_line(k->line, "a param is name:type, not %s", k->head.items[j]);
                 c.params = xrealloc(c.params, (c.params_len + 1) * sizeof(*c.params));
                 c.params[c.params_len++] = (ClassParam){ .name = xstrndup(k->head.items[j], (size_t)(colon - k->head.items[j])) };
             }
@@ -609,6 +744,7 @@ static Chip read_chip(const NodeVec *nodes, const char *maps_dir) {
         fprintf(stderr, "machc: no machine block\n");
         exit(2);
     }
+    if (top->head.len < 2) die_line(top->line, "machine needs a name");
     Chip c = { .name = xstrdup(top->head.items[1]), .parents_limit = 8 };
 
     char *map_path = xasprintf("%s/%s.map", maps_dir, c.name);
@@ -631,6 +767,7 @@ static Chip read_chip(const NodeVec *nodes, const char *maps_dir) {
 
     for (size_t i = 0; i < top->kids.len; ++i) {
         const Node *k = &top->kids.items[i];
+        NEED_SHAPE(k, IN_MACHINE, "");
         const StrVec *h = &k->head;
         const char *h0 = h->items[0];
         if (strcmp(h0, "isa") == 0) {
@@ -657,7 +794,12 @@ static Chip read_chip(const NodeVec *nodes, const char *maps_dir) {
             c.unclaimed[c.unclaimed_len++] = (Unclaimed){ xstrdup(h->items[1]), sv_join(h, 2, " ") };
         } else if (strcmp(h0, "supply") == 0) {
             Supply s = { .name = xstrdup(h->items[1]), .line = k->line, .kind = xstrdup(h->items[2]) };
+            if (strcmp(s.kind, "power") != 0 && strcmp(s.kind, "clock") != 0 && strcmp(s.kind, "reset") != 0) {
+                die_line(k->line, "supply kind %s", s.kind);
+            }
             for (size_t j = 3; j < h->len;) {
+                bool takes = strcmp(h->items[j], "by") == 0 || strcmp(h->items[j], "under") == 0 || strcmp(h->items[j], "through") == 0;
+                if (takes && j + 1 >= h->len) die_line(k->line, "nothing after %s", h->items[j]);
                 if (strcmp(h->items[j], "root") == 0) {
                     s.root = true;
                     j += 1;
@@ -686,6 +828,7 @@ static Chip read_chip(const NodeVec *nodes, const char *maps_dir) {
         } else if (strcmp(h0, "instance") == 0) {
             Instance x = { .name = xstrdup(h->items[1]), .line = k->line, .tables = xstrdup("kernel") };
             for (size_t j = 2; j < h->len; j += 2) {
+                if (j + 1 >= h->len) die_line(k->line, "nothing after %s", h->items[j]);
                 if (strcmp(h->items[j], "class") == 0) x.cls = xstrdup(h->items[j + 1]);
                 else if (strcmp(h->items[j], "type") == 0) x.ty = xstrdup(h->items[j + 1]);
                 else {
@@ -694,6 +837,7 @@ static Chip read_chip(const NodeVec *nodes, const char *maps_dir) {
                 }
             }
             for (size_t a = 0; a < k->kids.len; ++a) {
+                NEED_SHAPE(&k->kids.items[a], IN_INSTANCE, " in instance");
                 const StrVec *f = &k->kids.items[a].head;
                 const char *f0 = f->items[0];
                 if (strcmp(f0, "regs") == 0) {
@@ -706,8 +850,10 @@ static Chip read_chip(const NodeVec *nodes, const char *maps_dir) {
                 } else if (strcmp(f0, "master") == 0) {
                     x.master = xstrdup(f->items[1]);
                     for (size_t j = 2; j < f->len; j += 2) {
+                        if (j + 1 >= f->len) die_line(k->kids.items[a].line, "nothing after %s", f->items[j]);
                         if (strcmp(f->items[j], "via") == 0) x.via = xstrdup(f->items[j + 1]);
                         else if (strcmp(f->items[j], "tables") == 0) x.tables = xstrdup(f->items[j + 1]);
+                        else die_line(k->kids.items[a].line, "unknown in master: %s", f->items[j]);
                     }
                 } else if (strcmp(f0, "translator") == 0) x.translator = true;
                 else if (strcmp(f0, "group") == 0) x.group = true;
@@ -759,6 +905,7 @@ static Chip read_chip(const NodeVec *nodes, const char *maps_dir) {
             }
             c.classes[c.classes_len++] = class_of(k);
         } else if (strcmp(h0, "domain") == 0) {
+            need_domain_shape(k);
             nv_push(&c.domains, node_clone(k));
         } else if (strcmp(h0, "rust") == 0) {
             c.glue_lines += k->raw.len;
@@ -977,17 +1124,26 @@ static StrVec endpoint_names(const Chip *c) {
 
 static size_t *domain_order(const Chip *c, size_t *out_len) {
     size_t *order = xcalloc(c->domains.len ? c->domains.len : 1, sizeof(size_t));
+    // Two domains of one name would each claim the same children: place each once.
+    bool *placed = xcalloc(c->domains.len ? c->domains.len : 1, sizeof(bool));
     size_t n = 0;
     for (size_t i = 0; i < c->domains.len; ++i) {
-        if (!parent_of(&c->domains.items[i])) order[n++] = i;
+        if (!parent_of(&c->domains.items[i])) {
+            order[n++] = i;
+            placed[i] = true;
+        }
     }
     for (size_t i = 0; i < n; ++i) {
         const char *name = c->domains.items[order[i]].head.items[1];
         for (size_t j = 0; j < c->domains.len; ++j) {
             const char *p = parent_of(&c->domains.items[j]);
-            if (p && strcmp(p, name) == 0) order[n++] = j;
+            if (p && !placed[j] && strcmp(p, name) == 0) {
+                order[n++] = j;
+                placed[j] = true;
+            }
         }
     }
+    free(placed);
     *out_len = n;
     return order;
 }
@@ -1051,7 +1207,8 @@ static void check_calls(const Chip *c, StrVec *errs) {
 
     for (size_t start = 0; start < nd; ++start) {
         bool *seen = xcalloc(nd ? nd : 1, sizeof(bool));
-        size_t *stack = xcalloc(nd ? nd : 1, sizeof(size_t));
+        // Every domain is expanded at most once and pushes at most nd, after nd to begin.
+        size_t *stack = xcalloc(nd * nd + nd + 1, sizeof(size_t));
         size_t sp = 0;
         for (size_t j = 0; j < nd; ++j) {
             if (adj[start * nd + j]) stack[sp++] = j;

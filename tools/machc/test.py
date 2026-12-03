@@ -26,4 +26,23 @@ with tempfile.TemporaryDirectory() as t:
             wrong += 1
             print(f"{f.stem}: control rc={ok_rc} {ok_out[:90]!r} / bad rc={bad_rc} {bad_out[:90]!r}")
     print(f"{len(files) - wrong} of {len(files)} descriptions rejected for the right reason")
+    # Descriptions that aren't well formed at all: machc must stop (rc 2) and say why,
+    # and must not read past the words that are there. And sound ones it once choked on.
+    def check(f):
+        p = subprocess.run([d / "machc", "--check", f, ROOT / "machine"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        return p.returncode, p.stdout
+    malformed = sorted((ROOT / "machine/malformed").glob("*.mach"))
+    for f in malformed:
+        want = f.read_text().splitlines()[0].split("expect:")[1].strip()
+        rc, out = check(f)
+        if rc != 2 or want not in out:
+            wrong += 1
+            print(f"{f.stem}: rc={rc} {out[:120]!r}, wanted rc=2 and {want!r}")
+    sound = sorted((ROOT / "machine/sound").glob("*.mach"))
+    for f in sound:
+        rc, out = check(f)
+        if rc != 0:
+            wrong += 1
+            print(f"{f.stem}: rc={rc} {out[:120]!r}, wanted rc=0")
+    print(f"{len(malformed)} malformed and {len(sound)} sound descriptions checked")
 sys.exit(wrong)

@@ -1,0 +1,6 @@
+# expect: a param is name:type
+machine tchip {
+  class K regs KR {
+    params T foo
+  }
+}

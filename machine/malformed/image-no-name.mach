@@ -1,0 +1,10 @@
+# expect: image needs 2 words
+machine tchip {
+  isa aarch64
+  coverage complete
+  supply always power root
+  domain r as R top {
+    budget 0
+    image
+  }
+}

@@ -1,0 +1,7 @@
+# expect: unknown grant: banana
+machine tchip {
+  supply always power root
+  domain r as R top {
+    x banana Nope
+  }
+}

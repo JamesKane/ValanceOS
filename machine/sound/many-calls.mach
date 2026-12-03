@@ -1,0 +1,38 @@
+# Sound, and once overflowed machc's call-cycle search: more calls than domains.
+machine tchip {
+  isa aarch64
+  coverage complete
+  supply always power root
+  domain a as A top {
+    budget 1
+    image a
+    own own CanSpawn
+    pb endpoint PB
+    pc endpoint PC
+    pd endpoint PD
+    pe endpoint PE
+  }
+  domain b as B under a {
+    budget 0
+    image b
+    s server PB
+  }
+  domain c as C under a {
+    budget 0
+    image c
+    s server PC
+  }
+  domain d as D under a {
+    budget 0
+    image d
+    s server PD
+  }
+  domain e as E under a {
+    budget 0
+    image e
+    s server PE
+    pb endpoint PB
+    pc endpoint PC
+    pd endpoint PD
+  }
+}

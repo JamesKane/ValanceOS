@@ -1,0 +1,4 @@
+# expect: isa needs 2 words
+machine x {
+  isa
+}

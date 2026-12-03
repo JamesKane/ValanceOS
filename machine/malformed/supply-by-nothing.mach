@@ -1,0 +1,4 @@
+# expect: nothing after by
+machine x {
+  supply a power by
+}

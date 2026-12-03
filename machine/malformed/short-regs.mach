@@ -1,0 +1,6 @@
+# expect: regs needs 3 words
+machine x {
+  instance a {
+    regs 0x1000
+  }
+}

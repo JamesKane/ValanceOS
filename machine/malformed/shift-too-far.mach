@@ -1,0 +1,6 @@
+# expect: not a number: 1<<70
+machine t {
+  block a 1 2 # c
+  block b 0x10 1<<70
+  block c 0xffffffffffffffff+1 1
+}
