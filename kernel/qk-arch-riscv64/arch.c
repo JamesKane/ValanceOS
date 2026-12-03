@@ -6,6 +6,7 @@
 #include "../qk-core/qk_arch.h"
 #include "../qk-core/qk_core.h"
 #include "../qk-core/qk_debug.h"
+#include "riscv64.h"
 
 extern const Manifest MANIFEST;
 extern void rv_run_user(void);
@@ -13,7 +14,6 @@ extern void rv_trap_entry(void);
 void *memcpy(void *dst, const void *src, size_t n);
 void *memset(void *dst, int c, size_t n);
 
-static constexpr uint64_t UART = 0x1000'0000ULL;
 static constexpr uint64_t TIMEBASE_HZ = 10'000'000ULL;
 static constexpr uint64_t SATP_SV39 = 8ULL << 60;
 static constexpr uint64_t SSTATUS_SPIE = 1ULL << 5;
@@ -48,8 +48,8 @@ static int64_t sbi_call(uint64_t eid, uint64_t fid, uint64_t a0_val, uint64_t a1
 }
 
 void qk_arch_putc(uint8_t c) {
-    while ((*(volatile const uint8_t *)(uintptr_t)(UART + 5) & 0x20u) == 0) {}
-    *(volatile uint8_t *)(uintptr_t)UART = c;
+    while ((*(volatile const uint8_t *)(uintptr_t)(RISCV64_UART + 5) & 0x20u) == 0) {}
+    *(volatile uint8_t *)(uintptr_t)RISCV64_UART = c;
 }
 
 [[noreturn]] void qk_arch_power_off(uint32_t level, bool panic) {
@@ -69,11 +69,11 @@ void qk_arch_putc(uint8_t c) {
 }
 
 uint64_t qk_arch_map_devices(uint64_t kernel_root, const QkPhys *phys, QkFrames *frames) {
-    if (qk_mmu_map(kernel_root, UART, UART, QK_ACCESS_DEVICE, phys, frames) != QK_MMU_OK) {
+    if (qk_mmu_map(kernel_root, RISCV64_UART, RISCV64_UART, QK_ACCESS_DEVICE, phys, frames) != QK_MMU_OK) {
         qk_rt_die("can't build the kernel's map");
     }
     qk_arch_debug_map_devices(kernel_root, phys, frames);
-    return UART;
+    return RISCV64_UART;
 }
 
 void qk_arch_enable_mmu(uint64_t root) {

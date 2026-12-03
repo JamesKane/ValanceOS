@@ -3,7 +3,14 @@
 """Verifies that all 43 kernel-core seeded flaws are caught by test_domains,
 test_ipc, and test_lease, without cluttering production C sources with flaw
 hooks. Mutates isolated copies in a temporary directory and never edits the
-working tree. Run from the repository root."""
+working tree. Run from the repository root.
+
+The unmutated suites must pass first. A flaw counts as caught only when its suite
+exits 1 and reports the violation. A crash, a timeout, an unfinished search or any
+other ending is an error, since no check was shown to fail.
+
+HOST_CC, HOST_CFLAGS and HOST_LDFLAGS are read from the environment, as the
+Makefile sets them."""
 import concurrent.futures
 import os
 import shlex
@@ -14,10 +21,19 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CC = os.environ.get("HOST_CC", "gcc")
-# Keep -std=c23 -O2 and error on syntax/type bugs, without -Werror on unused
-# helpers that a mutation may leave unreferenced.
-CFLAGS = ["-std=c23", "-O2"]
+CC = shlex.split(os.environ.get("HOST_CC", "gcc"))
+# -Werror is dropped: a mutation may leave a helper or a variable unused.
+CFLAGS = [f for f in shlex.split(os.environ.get("HOST_CFLAGS", "-std=c23 -O2"))
+          if f != "-Werror" and not f.startswith("-Werror=")]
+LDFLAGS = shlex.split(os.environ.get("HOST_LDFLAGS", ""))
+TIMEOUT_S = 60
+
+# Each suite's objects, as in the Makefile's TEST_*_SRCS.
+SUITES = {
+    "domains": ("domains.c", "test_domains.c"),
+    "ipc": ("domains.c", "ipc.c", "test_ipc.c"),
+    "lease": ("lease.c", "test_lease.c"),
+}
 
 # Each entry: (name, suite, rel_src, [(old, new), ...])
 FLAWS = [
@@ -136,8 +152,12 @@ FLAWS = [
          "/* NoCoalesce */"),
     ]),
     ("RemoveLeavesQueued", "ipc", "kernel/qk-core/ipc.c", [
-        ("ws->ready_len = w;",
-         "(void)w;"),
+        ("size_t w = 0;\n"
+         "    for (size_t r = 0; r < ws->ready_len; ++r) {\n"
+         "        if (ws->ready[r] != mem.key) ws->ready[w++] = ws->ready[r];\n"
+         "    }\n"
+         "    ws->ready_len = w;",
+         "/* RemoveLeavesQueued */"),
     ]),
     ("InFlightNotCounted", "ipc", "kernel/qk-core/ipc.c", [
         ("ipc->doms->domains[from].caps[gift_slot].in_flight = true;",
@@ -257,10 +277,34 @@ FLAWS = [
 
 def compile_obj(src: Path, obj: Path, inc_root: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [CC, *CFLAGS, "-I", str(inc_root / "kernel" / "qk-core"), "-c", str(src), "-o", str(obj)],
+        [*CC, *CFLAGS, "-I", str(inc_root / "kernel" / "qk-core"), "-c", str(src), "-o", str(obj)],
         capture_output=True,
         text=True,
     )
+
+
+def link_and_run(suite: str, objs: list[Path], exe: Path) -> tuple[str, str]:
+    """Returns (outcome, detail). PASS is a clean exit and VIOLATION is the suite
+    reporting a broken invariant. Every other outcome is a failure of the check."""
+    link = subprocess.run([*CC, *CFLAGS, *(str(o) for o in objs), *LDFLAGS, "-o", str(exe)],
+                          capture_output=True, text=True)
+    if link.returncode != 0:
+        return ("LINK-ERROR", link.stderr.strip())
+    try:
+        run = subprocess.run([str(exe)], capture_output=True, text=True, errors="replace", timeout=TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return ("TIMEOUT", f"still running after {TIMEOUT_S} s")
+    err = run.stderr.strip()
+    if run.returncode == 0:
+        return ("PASS", "")
+    if run.returncode < 0:
+        return ("CRASH", f"signal {-run.returncode}: {err[-500:]}")
+    report = next((l for l in err.splitlines() if l.startswith(f"{suite} checker FAIL")), None)
+    if run.returncode != 1 or report is None:
+        return ("ERROR", f"exit {run.returncode} without a violation report: {err[-500:]}")
+    if "INCOMPLETE" in report:
+        return ("INCOMPLETE", report)
+    return ("VIOLATION", report)
 
 
 def run_flaw(idx: int, flaw, work: Path, base_objs: dict[str, Path], orig_texts: dict[str, str]):
@@ -281,22 +325,13 @@ def run_flaw(idx: int, flaw, work: Path, base_objs: dict[str, Path], orig_texts:
     if r.returncode != 0:
         return (suite, name, f"BUILD-ERROR: {r.stderr.strip().splitlines()[-1] if r.stderr.strip() else 'failed'}")
 
-    if suite == "domains":
-        objs = [mut_obj, base_objs["test_domains"]]
-    elif suite == "ipc":
-        objs = [base_objs["domains"], mut_obj, base_objs["test_ipc"]]
-    else:
-        objs = [mut_obj, base_objs["test_lease"]]
-
-    exe = case_dir / f"test_{suite}"
-    link = subprocess.run([CC, *CFLAGS, *(str(o) for o in objs), "-o", str(exe)], capture_output=True, text=True)
-    if link.returncode != 0:
-        return (suite, name, f"LINK-ERROR: {link.stderr.strip()}")
-
-    run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
-    if run.returncode == 0:
+    objs = [mut_obj if src == mut_src.name else base_objs[src] for src in SUITES[suite]]
+    outcome, detail = link_and_run(suite, objs, case_dir / f"test_{suite}")
+    if outcome == "VIOLATION":
+        return (suite, name, "CAUGHT")
+    if outcome == "PASS":
         return (suite, name, "MISSED")
-    return (suite, name, "CAUGHT")
+    return (suite, name, f"{outcome}: {detail}")
 
 
 def main() -> int:
@@ -309,19 +344,21 @@ def main() -> int:
                      src_root / "runtime" / "bootimage" / "bootimage.h")
 
         base_objs: dict[str, Path] = {}
-        precompile = {
-            "domains": src_root / "kernel" / "qk-core" / "domains.c",
-            "test_domains": src_root / "kernel" / "qk-core" / "test_domains.c",
-            "test_ipc": src_root / "kernel" / "qk-core" / "test_ipc.c",
-            "test_lease": src_root / "kernel" / "qk-core" / "test_lease.c",
-        }
-        for key, src in precompile.items():
-            obj = work / f"base_{key}.o"
+        for name in sorted({src for srcs in SUITES.values() for src in srcs}):
+            src = src_root / "kernel" / "qk-core" / name
+            obj = work / f"base_{src.stem}.o"
             r = compile_obj(src, obj, src_root)
             if r.returncode != 0:
-                print(f"check_flaws: failed to compile {src}:\n{r.stderr}", file=sys.stderr)
+                print(f"check_flaws: failed to compile {name}:\n{r.stderr}", file=sys.stderr)
                 return 1
-            base_objs[key] = obj
+            base_objs[name] = obj
+
+        # A suite that fails unmutated would report every one of its flaws as caught.
+        for suite, srcs in SUITES.items():
+            outcome, detail = link_and_run(suite, [base_objs[s] for s in srcs], work / f"base_test_{suite}")
+            if outcome != "PASS":
+                print(f"check_flaws: the unmutated {suite} suite failed ({outcome}):\n{detail}", file=sys.stderr)
+                return 1
 
         orig_texts = {
             rel: (src_root / rel).read_text()
@@ -335,7 +372,7 @@ def main() -> int:
             ]
             results = [fut.result() for fut in futs]
 
-    counts = {"domains": [0, 0], "ipc": [0, 0], "lease": [0, 0]}
+    counts = {suite: [0, 0] for suite in SUITES}
     failures = []
     for suite, name, status in results:
         counts[suite][1] += 1
@@ -344,8 +381,7 @@ def main() -> int:
         else:
             failures.append((suite, name, status))
 
-    for suite in ("domains", "ipc", "lease"):
-        caught, total = counts[suite]
+    for suite, (caught, total) in counts.items():
         print(f"flaw check ({suite}): {caught} of {total} seeded flaws caught")
 
     if failures:

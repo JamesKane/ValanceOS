@@ -17,6 +17,8 @@ HOST_DEPFLAGS := -MMD -MP
 # Host links get HOST_CFLAGS too, so a flag needed at both steps (-fsanitize, -flto,
 # --coverage) can be given once: make HOST_CFLAGS='-std=c23 -O1 -g -fsanitize=address'
 HOST_LDFLAGS ?=
+# tools/check_flaws.py builds its mutants with the same compiler and flags.
+export HOST_CC HOST_CFLAGS HOST_LDFLAGS
 UEFI_CFLAGS := --target=aarch64-unknown-windows $(COMMON_FLAGS) -MMD -MP -ffreestanding -fno-stack-protector -mno-stack-arg-probe
 AARCH64_CFLAGS := --target=aarch64-none-elf $(COMMON_FLAGS) -MMD -MP -ffreestanding -fno-asynchronous-unwind-tables \
                   -fno-stack-protector -fno-pic -fno-pie -ffunction-sections -fdata-sections
@@ -342,11 +344,11 @@ TESTS := $(BUILD)/test/test_bootimage $(BUILD)/test/test_handoff $(BUILD)/test/t
 build-all: vimage machc loader loader-rv64 testkernel testkernel-rv64 qk qk-debug qk-rv64 qk-rv64-debug $(TESTS)
 
 test-flaws:
-	HOST_CC="$(HOST_CC)" python3 -I tools/check_flaws.py
+	python3 -I tools/check_flaws.py
 
 # test_vcore asks for an impossible allocation to see it refused, so under ASan calloc
 # has to return null there instead of aborting. Options already in the environment win.
-test: all qk-debug qk-rv64-debug format-check $(TESTS)
+test: all testkernel testkernel-rv64 qk-debug qk-rv64-debug format-check $(TESTS)
 	./$(BUILD)/test/test_bootimage
 	./$(BUILD)/test/test_handoff
 	./$(BUILD)/test/test_manifest
@@ -356,7 +358,7 @@ test: all qk-debug qk-rv64-debug format-check $(TESTS)
 	./$(BUILD)/test/test_ipc
 	./$(BUILD)/test/test_lease
 	ASAN_OPTIONS="allocator_may_return_null=1:$$ASAN_OPTIONS" ./$(BUILD)/test/test_vcore
-	HOST_CC="$(HOST_CC)" python3 -I tools/check_flaws.py
+	python3 -I tools/check_flaws.py
 	python3 -I tools/vimage/test_real_elf.py $(BUILD)/vimage
 	python3 -I tools/machc/test.py
 
