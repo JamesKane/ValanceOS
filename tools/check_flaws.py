@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
-"""Verifies that all 75 seeded flaws in the kernel core and in vcore's sessions are
+"""Verifies that all 78 seeded flaws in the kernel core and in vcore's sessions are
 caught by test_domains, test_ipc, test_lease and test_session, without cluttering
 production C sources with flaw hooks. Mutates isolated copies in a temporary directory
 and never edits the working tree. Run from the repository root.
@@ -27,7 +27,7 @@ CC = shlex.split(os.environ.get("HOST_CC", "gcc"))
 CFLAGS = [f for f in shlex.split(os.environ.get("HOST_CFLAGS", "-std=c23 -O2"))
           if f != "-Werror" and not f.startswith("-Werror=")]
 LDFLAGS = shlex.split(os.environ.get("HOST_LDFLAGS", ""))
-# Under the sanitizers the ipc search takes about 35 s and the session search about 65 s,
+# Under the sanitizers the ipc search takes about 35 s and the session search about 80 s,
 # and a missed flaw runs all of it.
 TIMEOUT_S = 180
 
@@ -318,7 +318,7 @@ FLAWS = [
          "case QK_LS_CLEAR:\n        /* ProviderBlocks */"),
     ]),
 
-    # ---- session.c (23) -----------------------------------------------------
+    # ---- session.c (26) -----------------------------------------------------
     ("ReuseIds", "session", "lib/vcore/session.c", [
         ("    remove_object(s, idx);\n    return e;\n}",
          "    remove_object(s, idx);\n    s->next_id = id;\n    return e;\n}"),
@@ -358,9 +358,9 @@ FLAWS = [
         ("    if (s->objects[idx].has_failed) return err_failed(s->objects[idx].failed_reason);\n", ""),
     ]),
     ("DestroyBeforeRoom", "session", "lib/vcore/session.c", [
-        ("    e = enqueue2(s, VC_ENT_RELIABLE, VC_CLASS_RELIABLE, id, VC_OP_DESTROY, 0, 0,",
+        ("    e = enqueue2(s, VC_ENT_LIFETIME, VC_CLASS_RELIABLE, id, VC_OP_DESTROY, 0, 0,",
          "    remove_object(s, idx);\n"
-         "    e = enqueue2(s, VC_ENT_RELIABLE, VC_CLASS_RELIABLE, id, VC_OP_DESTROY, 0, 0,"),
+         "    e = enqueue2(s, VC_ENT_LIFETIME, VC_CLASS_RELIABLE, id, VC_OP_DESTROY, 0, 0,"),
         ("    if (e.kind != VC_OK) return e;\n    remove_object(s, idx);\n    return e;",
          "    return e;"),
     ]),
@@ -429,6 +429,21 @@ FLAWS = [
     ("FailureUnsent", "session", "lib/vcore/session.c", [
         ("    e = notify_failed(s, id, reason);\n    if (e.kind != VC_OK) return e;",
          "    if (e.kind != VC_OK) return e;"),
+    ]),
+    # What makes or ends an object, as a service queues it (V-38).
+    ("OverflowDropsLifetime", "session", "lib/vcore/session.c", [
+        ("        if (s->slots[idx].kind == VC_ENT_RELIABLE) {",
+         "        if (s->slots[idx].kind == VC_ENT_RELIABLE || s->slots[idx].kind == VC_ENT_LIFETIME) {"),
+    ]),
+    ("LifetimeOverflows", "session", "lib/vcore/session.c", [
+        ("    if (kind == VC_ENT_LIFETIME && s->queued_reliable >= s->limits.reliable) {\n"
+         "        return err_simple(VC_ERR_WOULD_BLOCK);",
+         "    if (kind == VC_ENT_LIFETIME && s->queued_reliable >= s->limits.reliable) {\n"
+         "        return session_overflow(s);"),
+    ]),
+    ("LifetimeSkipsLimit", "session", "lib/vcore/session.c", [
+        ("    if (kind == VC_ENT_LIFETIME && s->queued_reliable >= s->limits.reliable) {",
+         "    if (kind == VC_ENT_LIFETIME && s->side == VC_SIDE_CLIENT && s->queued_reliable >= s->limits.reliable) {"),
     ]),
     # Two objects' State meet only where there are two objects.
     ("CoalesceAcrossObjects", "session", "lib/vcore/session.c", [

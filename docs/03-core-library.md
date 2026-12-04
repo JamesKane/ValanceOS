@@ -80,10 +80,13 @@ Each row is an assumption that made sense in 1972, what it costs now, and what r
   | `client` | A client that fills its own queue, over two objects | 33,193 |
   | `wide` | Races between two objects | 375,045 |
   | `quota` | A service that refuses what a client created | 2,917 |
+  | `service` | A service that creates and destroys objects while its queue fills | 89,802 |
 
-  The search catches all 23 seeded flaws. Every state reached is also audited: the sessions as the code left them and as rebuilt from the state's bytes must have the same future. The run takes about 9 seconds and under 150 MB here, and about 65 seconds and 220 MB under AddressSanitizer and UBSan with clang.
+  The `service` shape found that overflow dropped the announcement of an object a service had made, so the client never heard of it. Overflow now keeps creations and destructors, and one with no room is refused with `WOULD_BLOCK` (V-38).
 
-  **What it doesn't cover.** Peers are honest and every message is one cell. No message carries a CapRef, so releasing the refs of a discarded message (CDS 6.11) never runs. There's one State key. Only the client creates and destroys objects, and only the service fails them. The shapes aren't a product.
+  The search catches all 26 seeded flaws. Every state reached is also audited: the sessions as the code left them and as rebuilt from the state's bytes must have the same future. The run takes about 11 seconds and under 150 MB here, and about 80 seconds and 230 MB under AddressSanitizer and UBSan with clang.
+
+  **What it doesn't cover.** Peers are honest and every message is one cell. No message carries a CapRef, so releasing the refs of a discarded message (CDS 6.11) never runs. There's one State key. Objects are made only on the root, the client has room for every object the service makes, only calls the service's objects and never sends to them one way, and only the service fails objects. The shapes aren't a product.
 
   **Properties no seeded flaw has fired,** so nothing shows that they can: those on slots, queue counts and the object table; a queue that never drains; messages that were never sent arriving at either side; a service that loses an object, can't adopt one, can't send a refusal or has no place for a reply it owes; State going backwards; Accumulate delivering too much; and the coverage checks.
 

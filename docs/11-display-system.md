@@ -18,6 +18,7 @@ CDS is Valance's desktop shell layer. It is ported whole, because it is the most
 | 3.1 to 6.1 rows, AC-15, D-2, D-15 | Status only | Same |
 | 10.8, 16.1 | Notes added | Only a parent can kill a domain |
 | 6.21 to 6.28 | Note added | §6 is promoted to the whole system ([01](01-architecture.md)) |
+| 6.15 | Note added | Overflow never drops what makes or ends an object (V-38) |
 | 8.28 | Overridden | The owner replaced Mesa with a first-party GPU stack on 2026-12-03 (V-31) |
 | 17.7, 17.8 | New clauses | No terminal protocols ([08](08-command-environment.md)) |
 | 17.6 | Note added | `winit` and `wgpu` aren't first-party dependencies. Since O-5 was revised they can't be guest ports either: see [12](12-toolchain.md) |
@@ -331,7 +332,7 @@ This resolves report conflict X-05: Flatland's "error closes the session" stays 
   - **State:** keyed; a newer value replaces an undelivered older one.
   - **Accumulate:** undelivered values combine, as with relative motion deltas and scroll.
 - **6.14** Each session's outbound queue MUST be bounded. State and Accumulate events MUST NOT grow it.
-- **6.15** When Reliable events overflow, the service MUST NOT buffer without limit and MUST NOT disconnect. It MUST withdraw input focus, deliver a synthetic reset once the client drains, and mark the client unresponsive.
+- **6.15** When Reliable events overflow, the service MUST NOT buffer without limit and MUST NOT disconnect. It MUST withdraw input focus, deliver a synthetic reset once the client drains, and mark the client unresponsive. *[Note: a message that creates or destroys an object is never among those dropped, and one with no room is refused with `WouldBlock` ([14](14-decisions.md), V-38).]*
 - **6.16** Client sends MUST return a `Result`. Full channels surface as `WouldBlock`, never as a silent drop or an abort.
 - **6.17** Commits consume **present credits** granted by the service. A commit without credit fails with a typed error and is dropped. *[Proven: Flatland]*
 

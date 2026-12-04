@@ -1,6 +1,7 @@
 # Handoff
 
-Written 2026-12-03, with the session state-space search, which follows commit `839dea5`. Read this
+Written 2026-12-03, with the change that keeps creations and destructors through overflow
+(V-38), which follows commit `7159385`. Read this
 first, then `docs/kernel/09-qk.md`. This describes one moment: if it disagrees with the
 code or `git log`, they win.
 
@@ -35,9 +36,9 @@ Since the rewrite the tree was reviewed end to end. What that changed, in order:
   debug hooks taken out of release kernels.
 - `6cbdea8`: the docs brought up to the RISC-V port and the C23 tree.
 - `839dea5`: the IPC state-space search. No kernel source changed.
-- The commit that carries this note: the session state-space search, and the fix for what
-  it found. `destroy` and `fail`, refused for a full queue, had already changed the
-  session.
+- `7159385`: the session state-space search, and the fix for what it found. `destroy` and
+  `fail`, refused for a full queue, had already changed the session.
+- The commit that carries this note: overflow keeps what makes or ends an object (V-38).
 
 ## Check it still works
 
@@ -51,7 +52,7 @@ From the repository root, before changing anything:
 
 **Measured** on 2026-12-03: all five passed at `304ecf9`. With the IPC and session
 searches, `make test` passes: domains 9 of 9 seeded flaws, IPC 26 of 26, leases 17 of 17,
-sessions 23 of 23, `machc` 43 descriptions refused for the right reason plus 10 malformed
+sessions 26 of 26, `machc` 43 descriptions refused for the right reason plus 10 malformed
 and 1 sound. Neither search changed kernel source, so the QEMU runs weren't repeated. The
 firmware is `/usr/share/edk2/aarch64/QEMU_EFI.fd`, and for RISC-V
 `/usr/share/edk2/riscv/RISCV_VIRT_CODE.qcow2` with its `VARS` file.
@@ -87,8 +88,6 @@ Against the roadmap, M2's boot item is done and M1 has met none of its exit crit
 (AC-18, AC-20, AC-27). The session checker, one of M1's items, is done. So next is the
 Store's commit core with its checker, simulator and fuzzer (AC-18, `docs/05-storage.md`):
 nothing of it is written in C. Items 1 to 3 below, the kernel's own order, come after.
-Before any service creates objects, the first question under "Waiting on the owner"
-wants an answer.
 
 1. **Let the manifest grant a Signal and a WaitSet,** and add probes that block on one.
    Nothing under QEMU waits, gives a capability away, or watches for calls today, so
@@ -109,13 +108,11 @@ Smaller, and open:
 
 ## Waiting on the owner
 
-- **Open: what a full queue does to an object's lifetime messages.** **Measured:** a
-  service's `create` that overflows reports success, and the next message on that object
-  closes the client's session. A queued `destroy` that overflow drops leaves the client
-  holding the object. CDS 6.15 says nothing about either. Suggested: overflow never drops
-  these, and a `create` with no room returns `WOULD_BLOCK`. No V-number yet.
-- **Open, from reading the code:** a request in flight to an object the service refused is
-  answered `Gone`, where CDS 6.10 wants the creation's reason.
+- **Open: a creation under an object that has failed or been destroyed at the receiver.**
+  **Measured,** both: the receiver discards it without counting its ID, and a later
+  destructor for the child closes the session. Suggested: the header marks a creation, which changes the wire.
+- **Open: CDS 6.10.** **Measured:** a call in flight to a refused object is answered
+  `Gone`, not with the creation's reason. A suggested way is in `14`, known gaps.
 - **V-30, V-36, open:** raised by two rulings of 2026-12-03: no POSIX layer, with a native
   C toolchain in its place (V-29, O-5 revised), and no Mesa, with a Vulkan-compliant GPU stack
   written from scratch (V-31, V-35). Open are what C library the toolchain ships, and

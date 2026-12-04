@@ -47,6 +47,7 @@ typedef struct {
     const char *name;
     uint8_t objects, calls, sends, events, states, accs, fails;
     uint16_t quota; // objects the service will hold
+    uint8_t theirs; // objects the service may create
 } Shape;
 
 static const Shape SHAPES[] = {
@@ -60,6 +61,9 @@ static const Shape SHAPES[] = {
     { .name = "wide", .objects = 2, .calls = 1, .events = 1, .states = 2, .fails = 1, .quota = 2 },
     // A service that refuses what a client was free to create.
     { .name = "quota", .objects = 2, .calls = 1, .sends = 1, .quota = 1 },
+    // A service that makes and ends objects of its own while its queue fills. The client
+    // has room for all of them, so it never refuses one.
+    { .name = "service", .calls = 1, .events = 2, .states = 1, .quota = 2, .theirs = 2 },
 };
 static constexpr size_t NSHAPE = sizeof(SHAPES) / sizeof(SHAPES[0]);
 
@@ -99,11 +103,14 @@ static enum VcViolation ring_pop(void *ctx, bool *has, VcCell *out) {
     return VC_VIOL_NONE;
 }
 
-// One of the client's objects, as the world knows it.
+// An object, as the world knows it.
 typedef struct {
     uint8_t id;
-    bool gone;    // the client destroyed it
-    bool served;  // the service has adopted it, and hasn't heard it destroyed
+    bool theirs;  // the service made it, and not the client
+    bool held;    // theirs: the client has adopted it, and hasn't heard it destroyed
+    bool heard;   // theirs: the client has heard it destroyed
+    bool gone;    // whoever made it destroyed it
+    bool served;  // the service holds it, as far as it has heard
     bool failed;  // the service failed it
     bool refused; // the service wouldn't take it
     bool untold;  // failed or refused, and the client has heard neither that nor a Reset
@@ -118,6 +125,7 @@ typedef struct {
 typedef struct {
     Obj obj[NOBJ];
     uint8_t made, ids;
+    uint8_t made_theirs; // how many of `made` the service made
     uint8_t calls, sends, events, states, accs, fails;
     uint8_t out_call, out_obj; // the client's unanswered call
     bool answered;             // the service answered it itself
@@ -316,7 +324,7 @@ static void io_world(Io *io, World *w) {
     io_session(io, &w->s);
     io_bytes(io, &w->l, sizeof(w->l));
 }
-static_assert(sizeof(Ledger) == NOBJ * sizeof(Obj) + 13 && alignof(Ledger) == 1, "the ledger is packed as it lies");
+static_assert(sizeof(Ledger) == NOBJ * sizeof(Obj) + 14 && alignof(Ledger) == 1, "the ledger is packed as it lies");
 
 static size_t pack(World *w, uint8_t *out) {
     Io io = { .out = out };
@@ -339,6 +347,7 @@ enum Op : uint8_t {
     A_POLL_C,
     A_POLL_S,
     A_ANSWER,
+    A_MAKE, // the service creates
     A_PING,
     A_SEND,
     A_DESTROY,
@@ -346,6 +355,7 @@ enum Op : uint8_t {
     A_STATE,
     A_ACC,
     A_FAIL,
+    A_UNMAKE, // the service destroys
     A_OPS,
 };
 static const char *const OP_NAME[A_OPS] = {
@@ -355,6 +365,7 @@ static const char *const OP_NAME[A_OPS] = {
     "poll client",
     "poll service",
     "answer",
+    "service create",
     "call",
     "send",
     "destroy",
@@ -362,6 +373,7 @@ static const char *const OP_NAME[A_OPS] = {
     "state",
     "accumulate",
     "fail",
+    "service destroy",
 };
 
 typedef struct {
@@ -376,7 +388,7 @@ static Act act_at(size_t i) {
     return (Act){ .op = (uint8_t)(A_PING + k / NOBJ), .obj = (uint8_t)(k % NOBJ) };
 }
 
-static size_t g_refusals_quota, g_resets;
+static size_t g_refusals_quota, g_resets, g_overflows_past_lifetime;
 
 static void violate(World *w, const char *why) {
     if (!w->bad) w->bad = why;
@@ -399,18 +411,44 @@ static void add_byte(uint8_t *dst, const uint8_t *src, size_t len) {
     if (len == 1) dst[0] = (uint8_t)(dst[0] + src[0]);
 }
 
+// The ID that leads a creation's body.
+static uint64_t announced(const VcEvent *ev) {
+    uint64_t id = 0;
+    for (size_t i = 0; i < 8 && i < ev->body_len; ++i) id |= (uint64_t)ev->body[i] << (i * 8);
+    return id;
+}
+
+// An object the client may name.
+static bool client_holds(const Obj *o) { return o->theirs ? o->held : o->id != 0 && !o->gone; }
+
+// True if a creation or destruction of the service's is waiting to be sent.
+static bool lifetime_queued(const VcSession *s) {
+    for (size_t i = 0; i < s->order_len; ++i) {
+        const VcEntry *e = &s->slots[s->order_ring[(s->order_head + i) % SLOTS]];
+        if (e->kind != VC_ENT_REPLY && e->kind != VC_ENT_COALESCED && (e->opcode == OP_CREATE || e->opcode == VC_OP_DESTROY)) return true;
+    }
+    return false;
+}
+
 static bool poll_client(World *w) {
     VcEvent ev = {};
     if (!went(w, vc_session_next(&w->c, &ev)) || ev.kind == VC_EV_NONE) return false;
     Ledger *l = &w->l;
     switch (ev.kind) {
     case VC_EV_REQUEST: {
+        if (ev.opcode == OP_CREATE) {
+            Obj *made = obj_by_id(w, announced(&ev));
+            if (!made || !made->theirs || ev.body_len != 8) violate(w, "a creation nobody asked for");
+            else if (!went(w, vc_session_adopt(&w->c, made->id))) violate(w, "an announced object couldn't be adopted");
+            else made->held = true;
+            break;
+        }
         Obj *o = obj_by_id(w, ev.object);
         if (!o || ev.body_len != 1) {
             violate(w, "the client was handed something nobody sent");
             break;
         }
-        if (o->gone) violate(w, "an event reached a destroyed object");
+        if (o->theirs ? o->heard : o->gone) violate(w, "an event reached a destroyed object");
         uint8_t v = ev.body[0];
         if (ev.opcode == OP_EVENT) {
             if (v <= o->ev_top || v > o->ev) violate(w, "events out of order, twice or never sent");
@@ -460,8 +498,17 @@ static bool poll_client(World *w) {
             o->untold = false;
         }
         break;
+    case VC_EV_DESTROYED: {
+        Obj *o = obj_by_id(w, ev.object);
+        if (!o || !o->theirs || !o->gone) {
+            violate(w, "a destruction that didn't happen");
+            break;
+        }
+        o->held = false;
+        o->heard = true;
+        break;
+    }
     case VC_EV_NONE:
-    case VC_EV_DESTROYED:
     case VC_EV_RELEASE: violate(w, "the client was handed something nobody sent"); break;
     }
     return true;
@@ -473,7 +520,7 @@ static bool poll_service(World *w) {
     Ledger *l = &w->l;
     if (ev.kind == VC_EV_DESTROYED) {
         Obj *o = obj_by_id(w, ev.object);
-        if (!o || !o->gone) violate(w, "a destruction that didn't happen");
+        if (!o || o->theirs || !o->gone) violate(w, "a destruction that didn't happen");
         else o->served = false;
         return true;
     }
@@ -482,10 +529,9 @@ static bool poll_service(World *w) {
         return true;
     }
     if (ev.opcode == OP_CREATE) {
-        uint64_t id = 0;
-        for (size_t i = 0; i < 8 && i < ev.body_len; ++i) id |= (uint64_t)ev.body[i] << (i * 8);
+        uint64_t id = announced(&ev);
         Obj *o = obj_by_id(w, id);
-        if (!o || ev.body_len != 8) {
+        if (!o || o->theirs || ev.body_len != 8) {
             violate(w, "a creation nobody asked for");
             return true;
         }
@@ -550,9 +596,12 @@ static const char *session_sound(const VcSession *s) {
         uint16_t slot = s->order_ring[(s->order_head + i) % SLOTS];
         if (slot >= SLOTS || used[slot]) return "a slot is in two places";
         used[slot] = true;
-        if (s->slots[slot].kind == VC_ENT_RELIABLE) ++reliable;
-        else if (s->slots[slot].kind == VC_ENT_COALESCED) ++coalesced;
-        else ++replies;
+        switch (s->slots[slot].kind) {
+        case VC_ENT_RELIABLE:
+        case VC_ENT_LIFETIME: ++reliable; break;
+        case VC_ENT_COALESCED: ++coalesced; break;
+        case VC_ENT_REPLY: ++replies; break;
+        }
     }
     if (reliable != s->queued_reliable || coalesced != s->queued_coalesced) return "a queue is miscounted";
     if (reliable > RELIABLE || coalesced > COALESCED || replies > CALLS) return "a queue outgrew its limit";
@@ -576,7 +625,7 @@ static Step step(World *w, Act a, const Shape *sh) {
     VcErr e = {};
     switch ((enum Op)a.op) {
     case A_CREATE: {
-        if (l->made == sh->objects) return (Step){};
+        if (l->made - l->made_theirs == sh->objects) return (Step){};
         uint64_t id = 0;
         e = vc_session_create(&w->c, 0, OP_CREATE, nullptr, 0, nullptr, 0, &id);
         if (!went(w, e)) break;
@@ -602,8 +651,30 @@ static Step step(World *w, Act a, const Shape *sh) {
         if (l->held_call == 0) return (Step){};
         (void)answer(w);
         break;
+    case A_MAKE: {
+        if (l->made_theirs == sh->theirs) return (Step){};
+        uint64_t id = 0;
+        e = vc_session_create(&w->s, 0, OP_CREATE, nullptr, 0, nullptr, 0, &id);
+        if (!went(w, e)) break;
+        if (id == 0 || id >= 8 || (l->ids & (1u << id)) != 0) {
+            violate(w, "an ID was used twice, or isn't the service's");
+            break;
+        }
+        l->ids |= (uint8_t)(1u << id);
+        l->obj[l->made++] = (Obj){ .id = (uint8_t)id, .theirs = true, .served = true };
+        ++l->made_theirs;
+        break;
+    }
+    case A_UNMAKE:
+        if (!o->theirs || !o->served) return (Step){};
+        e = vc_session_destroy(&w->s, o->id);
+        if (went(w, e)) {
+            o->gone = true;
+            o->served = false;
+        }
+        break;
     case A_PING: {
-        if (o->id == 0 || o->gone || l->calls == sh->calls || l->out_call != 0) return (Step){};
+        if (!client_holds(o) || l->calls == sh->calls || l->out_call != 0) return (Step){};
         uint64_t call = 0;
         e = vc_session_call(&w->c, o->id, OP_PING, nullptr, 0, nullptr, 0, &call);
         if (!went(w, e)) break;
@@ -614,7 +685,7 @@ static Step step(World *w, Act a, const Shape *sh) {
         break;
     }
     case A_SEND: {
-        if (o->id == 0 || o->gone || l->sends == sh->sends) return (Step){};
+        if (!client_holds(o) || l->sends == sh->sends) return (Step){};
         uint8_t v = (uint8_t)(o->sent + 1);
         e = vc_session_send(&w->c, o->id, OP_SEND, nullptr, 0, &v, 1);
         if (!went(w, e)) break;
@@ -623,15 +694,17 @@ static Step step(World *w, Act a, const Shape *sh) {
         break;
     }
     case A_DESTROY:
-        if (o->id == 0 || o->gone) return (Step){};
+        if (o->theirs || !client_holds(o)) return (Step){};
         e = vc_session_destroy(&w->c, o->id);
         if (went(w, e)) o->gone = true;
         break;
     case A_EVENT: {
         if (!o->served || l->events == sh->events) return (Step){};
         uint8_t v = (uint8_t)(o->ev + 1);
+        bool overflows = w->s.queued_reliable == RELIABLE && lifetime_queued(&w->s);
         e = vc_session_send(&w->s, o->id, OP_EVENT, nullptr, 0, &v, 1);
         if (!went(w, e)) break;
+        if (overflows) ++g_overflows_past_lifetime;
         if (o->failed) violate(w, "a failed object sent an event");
         ++o->ev;
         ++l->events;
@@ -704,11 +777,14 @@ static const char *settle(World *w) {
     for (size_t i = 0; i < NOBJ; ++i) {
         const Obj *o = &w->l.obj[i];
         if (o->id == 0) continue;
-        bool at_service = false;
+        bool at_service = false, at_client = false;
         for (size_t k = 0; k < w->s.objects_len; ++k) at_service |= w->s.objects[k].id == o->id;
-        if (o->gone && at_service) return "the service still holds what the client destroyed";
+        for (size_t k = 0; k < w->c.objects_len; ++k) at_client |= w->c.objects[k].id == o->id;
+        if (o->gone && !o->theirs && at_service) return "the service still holds what the client destroyed";
+        if (o->gone && o->theirs && at_client) return "the client still holds what the service destroyed";
         if (!o->failed && !o->refused && o->got != o->sent) return "a send was accepted and never arrived";
         if (o->gone) continue;
+        if (o->theirs && !at_client) return "the client never heard of an object the service made";
         if (!o->refused && !at_service) return "the service lost an object";
         if (o->ev_since != o->ev - o->ev_base) return "events were lost, and nobody was told";
         if (o->untold) return "an object failed, and the client was never told";
@@ -823,17 +899,19 @@ static bool wanted(const Shape *sh, enum Op op) {
     switch (op) {
     case A_ANSWER:
     case A_PING: return sh->calls > 0;
+    case A_MAKE:
+    case A_UNMAKE: return sh->theirs > 0;
+    case A_CREATE:
+    case A_DESTROY: return sh->objects > 0;
     case A_SEND: return sh->sends > 0;
     case A_EVENT: return sh->events > 0;
     case A_STATE: return sh->states > 0;
     case A_ACC: return sh->accs > 0;
     case A_FAIL: return sh->fails > 0;
-    case A_CREATE:
     case A_FLUSH_C:
     case A_FLUSH_S:
     case A_POLL_C:
     case A_POLL_S:
-    case A_DESTROY:
     case A_OPS: break;
     }
     return true;
@@ -846,7 +924,7 @@ static const char *explore(const Shape *sh, bool report) {
     for (size_t i = 0; i < sizeof(worlds) / sizeof(worlds[0]); ++i) world_init(worlds[i], sh);
     Seen sn;
     seen_init(&sn);
-    g_refusals_quota = g_resets = 0;
+    g_refusals_quota = g_resets = g_overflows_past_lifetime = 0;
 
     uint8_t key[KEY_MAX], was[KEY_MAX];
     size_t n = pack(&bn.parent, key);
@@ -860,11 +938,12 @@ static const char *explore(const Shape *sh, bool report) {
         const uint8_t *from = sn.arena + sn.at[at];
         unpack(&bn.parent, from);
         // Settling and auditing use the counters too, so keep what the steps did.
-        size_t quota = g_refusals_quota, resets = g_resets;
+        size_t quota = g_refusals_quota, resets = g_resets, past = g_overflows_past_lifetime;
         world_copy(&bn.a, &bn.parent);
         why = settle(&bn.a);
         g_refusals_quota = quota;
         g_resets = resets;
+        g_overflows_past_lifetime = past;
         if (why) break;
         for (size_t i = 0; i < NACT && !why; ++i) {
             Act a = act_at(i);
@@ -884,9 +963,11 @@ static const char *explore(const Shape *sh, bool report) {
                 // The audit, on every state reached.
                 quota = g_refusals_quota;
                 resets = g_resets;
+                past = g_overflows_past_lifetime;
                 if (!same_future(&bn, &bn.next, key, sh)) why = "one key, two futures";
                 g_refusals_quota = quota;
                 g_resets = resets;
+                g_overflows_past_lifetime = past;
                 if (!why && !seen_add(&sn, key, n, at, (uint8_t)i)) why = "INCOMPLETE";
             }
             if (why) {
@@ -909,6 +990,10 @@ static const char *explore(const Shape *sh, bool report) {
         if (!why && sh->quota < sh->objects && g_refusals_quota == 0) why = "nothing was ever refused for quota";
         if (!why && sh->events > RELIABLE && g_resets == 0) why = "no Reset was ever sent";
         if (!why && sh->sends > 1 && (turned_down[A_SEND] == 0 || turned_down[A_DESTROY] == 0)) why = "a full queue never refused a send and a destructor";
+        if (!why && sh->theirs > 0 && (turned_down[A_MAKE] == 0 || turned_down[A_UNMAKE] == 0)) {
+            why = "a full queue never refused the service's create and destroy";
+        }
+        if (!why && sh->theirs > 0 && g_overflows_past_lifetime == 0) why = "nothing overflowed past a queued creation or destruction";
         uncovered = why != nullptr;
     }
 

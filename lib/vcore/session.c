@@ -165,6 +165,11 @@ static VcErr enqueue2(VcSession *s, enum VcEntryKind kind, enum VcClass cls,
     size_t size = VC_HEADER_BYTES + refs_len * 4 + head_len + body_len;
     if (size > max) return err_simple(VC_ERR_TOO_BIG);
 
+    // A message that makes or ends an object can't be given up: the peer would meet an ID
+    // it never heard of, or keep an object that's gone. With no room it's refused whole.
+    if (kind == VC_ENT_LIFETIME && s->queued_reliable >= s->limits.reliable) {
+        return err_simple(VC_ERR_WOULD_BLOCK);
+    }
     if (kind == VC_ENT_RELIABLE && s->queued_reliable >= s->limits.reliable) {
         return session_overflow(s);
     }
@@ -172,7 +177,7 @@ static VcErr enqueue2(VcSession *s, enum VcEntryKind kind, enum VcClass cls,
         return err_simple(VC_ERR_QUOTA);
     }
     if (s->free_len == 0) {
-        if (kind == VC_ENT_REPLY) return err_simple(VC_ERR_WOULD_BLOCK);
+        if (kind == VC_ENT_REPLY || kind == VC_ENT_LIFETIME) return err_simple(VC_ERR_WOULD_BLOCK);
         return session_overflow(s);
     }
 
@@ -212,7 +217,7 @@ static VcErr enqueue2(VcSession *s, enum VcEntryKind kind, enum VcClass cls,
     ent->len = pos;
 
     order_push(s, idx);
-    if (kind == VC_ENT_RELIABLE) ++s->queued_reliable;
+    if (kind == VC_ENT_RELIABLE || kind == VC_ENT_LIFETIME) ++s->queued_reliable;
     else if (kind == VC_ENT_COALESCED) ++s->queued_coalesced;
     return err_ok();
 }
@@ -227,7 +232,7 @@ VcErr vc_session_create(VcSession *s, uint64_t parent, uint16_t opcode,
     if (e.kind != VC_OK) return e;
     uint8_t id_le[8];
     for (size_t i = 0; i < 8; ++i) id_le[i] = (uint8_t)(id >> (i * 8));
-    e = enqueue2(s, VC_ENT_RELIABLE, VC_CLASS_RELIABLE, parent, opcode, 0, 0,
+    e = enqueue2(s, VC_ENT_LIFETIME, VC_CLASS_RELIABLE, parent, opcode, 0, 0,
                  refs, refs_len, id_le, 8, body, body_len);
     if (e.kind != VC_OK) {
         size_t idx = 0;
@@ -280,7 +285,7 @@ VcErr vc_session_destroy(VcSession *s, uint64_t id) {
     if (!find_object(s, id, &idx)) return err_simple(VC_ERR_GONE);
     // Removed only once the peer is sure to hear of it, or a full queue would lose
     // the destructor and a second try would find nothing to destroy.
-    e = enqueue2(s, VC_ENT_RELIABLE, VC_CLASS_RELIABLE, id, VC_OP_DESTROY, 0, 0,
+    e = enqueue2(s, VC_ENT_LIFETIME, VC_CLASS_RELIABLE, id, VC_OP_DESTROY, 0, 0,
                  nullptr, 0, nullptr, 0, nullptr, 0);
     if (e.kind != VC_OK) return e;
     remove_object(s, idx);
@@ -390,7 +395,8 @@ VcErr vc_session_flush(VcSession *s) {
         (void)order_pop(s);
         ent->len = 0;
         switch (ent->kind) {
-        case VC_ENT_RELIABLE: --s->queued_reliable; break;
+        case VC_ENT_RELIABLE:
+        case VC_ENT_LIFETIME: --s->queued_reliable; break;
         case VC_ENT_COALESCED: --s->queued_coalesced; break;
         case VC_ENT_REPLY:
             if (s->owed > 0) --s->owed;

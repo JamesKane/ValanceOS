@@ -80,6 +80,7 @@ enum VcEntryKind : uint8_t {
     VC_ENT_REPLY = 0,
     VC_ENT_RELIABLE,
     VC_ENT_COALESCED,
+    VC_ENT_LIFETIME, // Reliable, makes or ends an object, and is never dropped
 };
 
 typedef struct {
@@ -136,6 +137,8 @@ typedef void (*VcCombineFn)(uint8_t *dst, const uint8_t *src, size_t len);
 bool vc_session_init(VcSession *s, enum VcSide side, VcLimits limits, VcCells ring);
 void vc_session_free(VcSession *s);
 
+// A creation and a destructor are never dropped by overflow. With no room, both are
+// refused with VC_ERR_WOULD_BLOCK and nothing changes (CDS 6.15, V-38).
 VcErr vc_session_create(VcSession *s, uint64_t parent, uint16_t opcode,
                         const uint32_t *refs, size_t refs_len,
                         const uint8_t *body, size_t body_len, uint64_t *out_id);
