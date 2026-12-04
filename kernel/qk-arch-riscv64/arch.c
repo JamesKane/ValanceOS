@@ -101,6 +101,12 @@ void qk_arch_flush_tlb(void) {
     __asm__ volatile("fence rw, rw\nsfence.vma" ::: "memory");
 }
 
+void qk_arch_sync_code(uint64_t page) {
+    // This hart's fetches come after its writes. There is one hart.
+    (void)page;
+    __asm__ volatile("fence.i" ::: "memory");
+}
+
 uint64_t qk_arch_counter_hz(void) {
     return TIMEBASE_HZ;
 }

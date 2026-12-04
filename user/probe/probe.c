@@ -13,6 +13,17 @@
 [[maybe_unused]] static constexpr uint64_t SYS_REPLY = 6;
 [[maybe_unused]] static constexpr uint64_t NO_GIFT = UINT32_MAX;
 [[maybe_unused]] static constexpr uint64_t REFUSED = UINT64_MAX;
+[[maybe_unused]] static constexpr uint64_t HIGH_SLOT = 1ULL << 32;
+// The debug call, with a null pointer and this length, says how many slices have gone.
+[[maybe_unused]] static constexpr uint64_t DEBUG_SLICES = UINT64_MAX;
+// Where root holds the two children that never end: a child's slot is one more than
+// its place in the manifest.
+[[maybe_unused]] static constexpr uint64_t SPIN_SLOT = 16;
+#if defined(__aarch64__)
+[[maybe_unused]] static constexpr uint64_t CALL_SPIN_SLOT = 26;
+#elif defined(__riscv)
+[[maybe_unused]] static constexpr uint64_t CALL_SPIN_SLOT = 24;
+#endif
 #if defined(__aarch64__)
 [[maybe_unused]] static constexpr uint64_t KERNEL_ADDR = 0x4800'0000ULL;
 [[maybe_unused]] static constexpr uint64_t UART_ADDR = 0x0900'0000ULL;
@@ -312,27 +323,33 @@ __attribute__((noinline)) static uint64_t deeper(uint64_t n) {
 #elif defined(PROBE_hello)
     static const char MSG[] = "hello from EL0";
     say(MSG, sizeof(MSG) - 1);
-    // Wait 25 real timer preemption gaps (~7.8ms each, < 10ms slice) so regs_a, regs_b,
-    // spin, and call_spin run >= 15 slices and regs_a/regs_b finish before root kills survivors.
-    uint64_t freq = 0, last = 0;
+    if (syscall2(SYS_DEBUG, 0, DEBUG_SLICES) == REFUSED) {
+        // A release kernel has no count to give. Wait a second, then kill by name the
+        // two that never end: what else is still running is none of root's business,
+        // since how long a second is under load isn't known.
+        uint64_t freq = 0, began = 0, now = 0;
 #if defined(__aarch64__)
-    __asm__ volatile("mrs %0, cntfrq_el0\nmrs %1, cntvct_el0" : "=r"(freq), "=r"(last));
+        __asm__ volatile("mrs %0, cntfrq_el0\nmrs %1, cntvct_el0" : "=r"(freq), "=r"(began));
 #elif defined(__riscv)
-    freq = 10'000'000ULL;
-    __asm__ volatile("rdtime %0" : "=r"(last));
+        freq = 10'000'000ULL;
+        __asm__ volatile("rdtime %0" : "=r"(began));
 #endif
-    uint64_t gap = freq >> 7;
-    uint64_t seen = 0;
-    while (seen < 25) {
-        uint64_t cur = 0;
+        do {
 #if defined(__aarch64__)
-        __asm__ volatile("mrs %0, cntvct_el0" : "=r"(cur));
+            __asm__ volatile("mrs %0, cntvct_el0" : "=r"(now));
 #elif defined(__riscv)
-        __asm__ volatile("rdtime %0" : "=r"(cur));
+            __asm__ volatile("rdtime %0" : "=r"(now));
 #endif
-        if (cur - last > gap) ++seen;
-        last = cur;
+        } while (now - began < freq);
+        if (syscall2(SYS_KILL, SPIN_SLOT, 0) != 0) sys_exit(21);
+        if (syscall2(SYS_KILL, CALL_SPIN_SLOT, 0) != 0) sys_exit(22);
+        if (syscall2(SYS_KILL, SPIN_SLOT, 0) != REFUSED) sys_exit(20);
+        sys_exit(0);
     }
+    // Wait for 25 slices of root's own, by the kernel's count. Round robin gives the
+    // others as many, so spin and call_spin have run and regs_a and regs_b, which want
+    // 20, are gone.
+    while (syscall2(SYS_DEBUG, 0, DEBUG_SLICES) < 25) {}
     // Kill all surviving children (spin & call_spin) via our Child capability slots (2..40).
     uint64_t killed = 0;
     uint64_t first_killed_slot = 0;
@@ -353,10 +370,13 @@ __attribute__((noinline)) static uint64_t deeper(uint64_t n) {
     uint64_t arg = 0;
     while (syscall3(SYS_TRY_RECV, 1, 0, 0, &arg) == REFUSED) {}
     if (arg != 0x1234) sys_exit(1);
+    if (syscall3(SYS_REPLY, HIGH_SLOT | 1, arg + 1, NO_GIFT, nullptr) != REFUSED) sys_exit(3);
     if (syscall3(SYS_REPLY, 1, arg + 1, NO_GIFT, nullptr) != 0) sys_exit(2);
     sys_exit(0);
 #elif defined(PROBE_ipc_client)
     // Slot 1 is Client<Echo>. Blocking synchronous call; must receive 0x1235 back.
+    // First the same slot with a bit above the 32 it has: no slot at all.
+    if (syscall3(SYS_CALL, HIGH_SLOT | 1, 0x1234, NO_GIFT, nullptr) != REFUSED) sys_exit(2);
     uint64_t ret = syscall3(SYS_CALL, 1, 0x1234, NO_GIFT, nullptr);
     if (ret != 0x1235) sys_exit(1);
     sys_exit(0);

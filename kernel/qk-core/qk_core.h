@@ -17,6 +17,8 @@ typedef struct {
     void (*zero)(void *ctx, uint64_t page);
     void (*put)(void *ctx, uint64_t at, const uint8_t *bytes, size_t len);
     void (*get)(void *ctx, uint64_t at, uint8_t *out, size_t len);
+    // Makes a page just written fit to be run from.
+    void (*sync_code)(void *ctx, uint64_t page);
 } QkPhys;
 
 // ---- Frame allocator (bump runs + O(1) free list) --------------------------

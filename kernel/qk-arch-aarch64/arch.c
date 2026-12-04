@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-2-Clause
+// SPDX-License-Identifier: BSD-2-Clause AND BSD-3-Clause
 // AArch64 hardware backend implementing kernel/qk-core/qk_arch.h.
 // PL011 UART, PSCI, Stage 1 MMU, GICv3 + virtual timer, ESR_EL1 decode, EL0 ctx.
 // Freestanding C23.
@@ -104,6 +104,20 @@ void qk_arch_switch_root(uint64_t root) {
 
 void qk_arch_flush_tlb(void) {
     __asm__ volatile("dsb ishst\ntlbi vmalle1\ndsb nsh\nisb" ::: "memory");
+}
+
+// Follows sync_icache in the sibling Cortland (arch/aarch64/src/cpu.rs at 7223d61),
+// SPDX-License-Identifier: BSD-3-Clause (X.14).
+void qk_arch_sync_code(uint64_t page) {
+    uint64_t ctr = 0;
+    __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
+    uint64_t line = 4ULL << ((ctr >> 16) & 0xfu);
+    for (uint64_t at = page; at < page + QK_PAGE; at += line) {
+        __asm__ volatile("dc cvau, %0" ::"r"(at) : "memory");
+    }
+    // The whole instruction cache: the program runs at another address than this one,
+    // and there is one CPU.
+    __asm__ volatile("dsb ish\nic iallu\ndsb nsh\nisb" ::: "memory");
 }
 
 uint64_t qk_arch_counter_hz(void) {

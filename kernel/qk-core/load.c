@@ -38,6 +38,7 @@ enum QkLoadErr qk_load(const BiImage *image, uint64_t root, uint64_t floor,
                 if (n > QK_PAGE) n = QK_PAGE;
                 phys->put(phys->ctx, page, data + at, n);
             }
+            if (access == QK_ACCESS_USER_RX) phys->sync_code(phys->ctx, page);
             enum QkMmuErr err = qk_mmu_map_owned(root, va, page, access, phys, frames);
             if (err != QK_MMU_OK) {
                 qk_frames_put(frames, phys, page);

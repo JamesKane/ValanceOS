@@ -7,9 +7,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// With a null pointer, this length asks the debug call how many times the caller has
+// run and come back off the CPU. A guest can't tell from its own clock: a busy host
+// stops QEMU's CPU, which looks the same as being stopped.
+static constexpr uint64_t QK_DEBUG_SLICES = UINT64_MAX;
+
 #ifdef QK_DEBUG
 
-uint64_t qk_debug_sys_write(uint64_t root, const char *dom_name, uint64_t ptr, uint64_t len, const QkPhys *phys);
+uint64_t qk_debug_sys_write(uint64_t root, const char *dom_name, uint64_t slices, uint64_t ptr, uint64_t len,
+                            const QkPhys *phys);
 void qk_debug_check_bundle_intact(const uint8_t *image, size_t len);
 
 void qk_arch_debug_map_devices(uint64_t kernel_root, const QkPhys *phys, QkFrames *frames);
@@ -19,8 +25,9 @@ void qk_arch_debug_panic_exit(void);
 
 #else
 
-static inline uint64_t qk_debug_sys_write(uint64_t root, const char *dom_name, uint64_t ptr, uint64_t len,
-                                          const QkPhys *phys) {
+static inline uint64_t qk_debug_sys_write(uint64_t root, const char *dom_name, uint64_t slices, uint64_t ptr,
+                                          uint64_t len, const QkPhys *phys) {
+    (void)slices;
     (void)root;
     (void)dom_name;
     (void)ptr;

@@ -46,7 +46,7 @@ Line count matters more than crate count, and it isn't measured yet: a 50-line c
 ## Provenance
 
 - **X.13** GPL source MUST NOT be consulted when writing code. Hardware knowledge from GPL drivers comes only through `../chinese-wall/specs`, following its clean-room process. This covers Linux drivers above all. Published standards, BSD and MIT sources, and hardware manuals are fine.
-- **X.14** Code taken from sibling projects keeps its licence and history. All of them are the owner's. AbyssBSD-Rust and KaOS are BSD-2-Clause, and NeoVectra, VectraOS-swift, todhchai and croi are BSD-3-Clause, whose notices must be kept. Valance's own licence is V-3.
+- **X.14** Code taken from sibling projects keeps its licence and history. All of them are the owner's. AbyssBSD-Rust and KaOS are BSD-2-Clause, and Cortland, NeoVectra, VectraOS-swift, todhchai and croi are BSD-3-Clause, whose notices must be kept. Taken from Cortland so far, at 7223d61: the AArch64 instruction cache sync, which follows its `sync_icache`, and the names of three lease flaws. Valance's own licence is V-3.
 - **X.15** Firmware blobs (`mali_csffw.bin`, VPU firmware) are listed, with their source and terms, and treated as foreign objects (qOS rule 12).
 
 ## Measured candidates (historical Rust crate survey)

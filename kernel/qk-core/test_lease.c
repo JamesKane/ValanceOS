@@ -227,6 +227,41 @@ static bool test_all_scenarios(const char **why) {
         }
     }
 
+    // 4. Only the domain a lease names may act on it, and a refusal changes nothing.
+    {
+        QkLeaseGraph g = {};
+        FakeHal fh = {};
+        QkLeaseHal hal = make_hal(&fh);
+        qk_lease_init(&g);
+        qk_lease_mint(&g, 0, 1, 2, NO_PAR);
+        QkLeaseGraph was = g;
+        // Provider 1, holder 2: the holder can't end it, and a stranger neither.
+        if (qk_lease_end(&g, 0, 2) != QK_LE_NOT_PROVIDER || qk_lease_end(&g, 0, 3) != QK_LE_NOT_PROVIDER ||
+            memcmp(&g, &was, sizeof(g)) != 0) {
+            *why = "AnyoneEnds";
+            return false;
+        }
+        if (qk_lease_release(&g, 0, 1) != QK_LE_NOT_PROVIDER || qk_lease_release(&g, 0, 3) != QK_LE_NOT_PROVIDER ||
+            memcmp(&g, &was, sizeof(g)) != 0) {
+            *why = "AnyoneReleases";
+            return false;
+        }
+        qk_lease_end(&g, 0, 1);
+        while (qk_lease_advance(&g, &hal)) {}
+        qk_lease_release(&g, 0, 2);
+        while (qk_lease_advance(&g, &hal)) {}
+        if (g.leases[0].state != QK_LS_CLEAR) {
+            *why = "never clear";
+            return false;
+        }
+        was = g;
+        if (qk_lease_provider_done(&g, 0, 2, true, &hal) != QK_LE_NOT_PROVIDER ||
+            qk_lease_provider_done(&g, 0, 3, true, &hal) != QK_LE_NOT_PROVIDER || memcmp(&g, &was, sizeof(g)) != 0) {
+            *why = "AnyoneAcksClear";
+            return false;
+        }
+    }
+
     return true;
 }
 

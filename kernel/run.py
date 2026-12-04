@@ -26,12 +26,13 @@ if ARCH == "aarch64":
         ("kill_parent", "exit=0x0"), ("call_spin", "killed=parent"), ("regs_a", "exit=0x0"), ("regs_b", "exit=0x0"),
         ("ipc_server", "exit=0x0"), ("ipc_client", "exit=0x0"), ("last", "exit=0x0"),
     ]
-    sh("make -s vimage loader qk-debug")
+    sh("make -s vimage loader qk-debug qk")
     PROBE_FLAGS = "--target=aarch64-none-elf -std=c23 -ffreestanding -fno-stack-protector -fno-pic -fno-pie -O1 -Wall -Wextra -Werror"
     CHIP = "virt"
     LOADER = "build/boot/loader.efi"
     EFI_NAME = "BOOTAA64.EFI"
     KERNEL = "build/kernel/qk-debug"
+    RELEASE = "build/kernel/qk"
 else:
     FIRMWARE = "/usr/share/edk2/riscv/RISCV_VIRT_CODE.qcow2"
     VARS = "/usr/share/edk2/riscv/RISCV_VIRT_VARS.qcow2"
@@ -46,12 +47,13 @@ else:
         ("kill_parent", "exit=0x0"), ("call_spin", "killed=parent"), ("regs_a", "exit=0x0"), ("regs_b", "exit=0x0"),
         ("ipc_server", "exit=0x0"), ("ipc_client", "exit=0x0"), ("last", "exit=0x0"),
     ]
-    sh("make -s vimage loader-rv64 qk-rv64-debug")
+    sh("make -s vimage loader-rv64 qk-rv64-debug qk-rv64")
     PROBE_FLAGS = "--target=riscv64-none-elf -march=rv64gc -mabi=lp64d -mcmodel=medany -std=c23 -ffreestanding -fno-stack-protector -fno-pic -fno-pie -O1 -Wall -Wextra -Werror"
     CHIP = "virt_rv64"
     LOADER = "build/boot/loader-rv64.efi"
     EFI_NAME = "BOOTRISCV64.EFI"
     KERNEL = "build/kernel/qk-rv64-debug"
+    RELEASE = "build/kernel/qk-rv64"
 
 STOPPED = 10
 
@@ -96,9 +98,20 @@ def qemu(name, disk, cpu, el2):
     except subprocess.TimeoutExpired: status = None
     return open(out, errors="replace").read(), status
 
-def boot(name, cpu, el2):
+# What ships refuses the debug call, so there bad_pointers can't print what is its own.
+RELEASE_WANT = {"bad_pointers": "exit=0x2"}
+
+# The debug kernel on the bundle in esp, or with release the kernel that ships on its
+# own. That one prints nothing for a program, doesn't recheck the bundle, and won't
+# say how often it stopped anybody, so it's held to what became of each domain.
+def boot(name, cpu, el2, release=False):
     global wrong
-    text, status = qemu(name, esp, cpu, el2)
+    disk = esp
+    if release:
+        disk = f"{work}/release"
+        shutil.copytree(esp, disk)
+        sh(f"build/vimage {CHIP} {disk}/valance/boot.img kernel={RELEASE}:65536 {' '.join(parts)}")
+    text, status = qemu(name, disk, cpu, el2)
     lines = [l.strip() for l in text.splitlines()]
     mine = [l for l in lines if l.startswith("QK-")]
     problems = []
@@ -108,27 +121,34 @@ def boot(name, cpu, el2):
     ended = {l.split()[1]: l for l in mine if l.startswith("QK-DOMAIN")}
     domains = [l for l in mine if l.startswith("QK-DOMAIN")]
     for d, want in WANT:
+        if release: want = RELEASE_WANT.get(d, want)
         got = ended.get(d, "(nothing)")
         if want not in got: problems.append(f"{d}: wanted {want}, got {got}")
     if len(domains) != len(WANT): problems.append(f"{len(domains)} domains reported, not {len(WANT)}")
-    # A hundredth of a second each, and the same number of them for all who never end.
-    slices = lambda d: int(re.search(r"slices=(0x\w+)", ended.get(d, "slices=0x0"))[1], 16)
-    used = lambda d: int(re.search(r"used=(0x\w+)", ended.get(d, "used=0x0"))[1], 16)
-    boot_line = next((l for l in mine if l.startswith("QK-BOOT")), "")
-    slice = re.search(r"slice=(0x\w+)", boot_line)
-    for d in ("regs_a", "regs_b"):
-        if slices(d) < STOPPED: problems.append(f"{d} ended after {slices(d)} slices, so it wasn't stopped {STOPPED} times")
-    for a, b in (("spin", "call_spin"), ("root", "spin"), ("root", "call_spin")):
-        if abs(slices(a) - slices(b)) > 1: problems.append(f"unfair: {a} had {slices(a)} slices and {b} had {slices(b)}")
-    for d in ("spin", "call_spin"):
-        if slice and used(d) < slices(d) * int(slice[1], 16): problems.append(f"{d} was stopped early: {used(d)} ticks in {slices(d)} slices")
-    if slices("spin") < STOPPED: problems.append(f"spin only ran {slices('spin')} slices")
+    if not release:
+        # A hundredth of a second each, and the same number of them for all who never end.
+        slices = lambda d: int(re.search(r"slices=(0x\w+)", ended.get(d, "slices=0x0"))[1], 16)
+        used = lambda d: int(re.search(r"used=(0x\w+)", ended.get(d, "used=0x0"))[1], 16)
+        boot_line = next((l for l in mine if l.startswith("QK-BOOT")), "")
+        slice = re.search(r"slice=(0x\w+)", boot_line)
+        for d in ("regs_a", "regs_b"):
+            if slices(d) < STOPPED: problems.append(f"{d} ended after {slices(d)} slices, so it wasn't stopped {STOPPED} times")
+        for a, b in (("spin", "call_spin"), ("root", "spin"), ("root", "call_spin")):
+            if abs(slices(a) - slices(b)) > 1: problems.append(f"unfair: {a} had {slices(a)} slices and {b} had {slices(b)}")
+        for d in ("spin", "call_spin"):
+            if slice and used(d) < slices(d) * int(slice[1], 16): problems.append(f"{d} was stopped early: {used(d)} ticks in {slices(d)} slices")
+        if slices("spin") < STOPPED: problems.append(f"spin only ran {slices('spin')} slices")
     done_line = next((l for l in mine if l.startswith("QK-DONE")), "")
-    if "intact=0x1" not in done_line: problems.append("no QK-DONE intact=0x1")
+    if not done_line: problems.append("no QK-DONE")
+    if not release and "intact=0x1" not in done_line: problems.append("no QK-DONE intact=0x1")
     recl = re.search(r"reclaimed=(0x\w+)", done_line)
     if not recl or int(recl[1], 16) < 200: problems.append(f"memory not reclaimed: {done_line}")
-    if "[root] hello from EL0" not in lines: problems.append("root said nothing")
-    if not any(l.startswith("[spoof] ") for l in lines): problems.append("the spoof wasn't marked")
+    if release:
+        if any(re.match(r"\[[a-z_]+\] ", l) for l in lines):
+            problems.append("the release kernel printed for a program")
+    else:
+        if "[root] hello from EL0" not in lines: problems.append("root said nothing")
+        if not any(l.startswith("[spoof] ") for l in lines): problems.append("the spoof wasn't marked")
     if any(l.startswith("[read_kernel]") for l in lines): problems.append("read_kernel got as far as printing")
     if any("exit=0x63" in l for l in mine): problems.append("an attack worked")
     # Writable data, and not the read-only page the compiler would like it to be.
@@ -180,10 +200,12 @@ if ARCH == "aarch64":
     for l in first: print("   ", l[:100])
     boot("EL2 with VHE", "max", True)
     boot("EL2 without VHE", "cortex-a57", True)
+    boot("release at EL1", "max", False, release=True)
     refused()
 else:
     first = boot("S-mode", "", False)
     for l in first: print("   ", l[:100])
+    boot("release in S-mode", "", False, release=True)
 panics("panic_before_paging", [p for p in parts if not p.startswith("hello=")], "the bundle lacks an image")
 too_big = [p.rsplit(":", 1)[0] + ":536870912" if p.startswith("hello=") else p for p in parts]
 panics("panic_after_paging", too_big, "a program won't load")

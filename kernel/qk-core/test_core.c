@@ -96,8 +96,27 @@ static void phys_get(void *ctx, uint64_t at, uint8_t *out, size_t len) {
     else memset(out, DIRTY, len);
 }
 
+// What was made fit to run, and what it held when it was.
+static struct {
+    uint64_t page;
+    uint8_t held[QK_PAGE];
+} g_synced[16];
+static size_t g_nsynced;
+static void phys_sync_code(void *ctx, uint64_t page) {
+    if (g_nsynced >= sizeof(g_synced) / sizeof(g_synced[0])) return;
+    g_synced[g_nsynced].page = page;
+    phys_get(ctx, page, g_synced[g_nsynced].held, QK_PAGE);
+    ++g_nsynced;
+}
+
 static QkPhys ram_phys(Ram *r) {
-    return (QkPhys){ .ctx = r, .read = phys_read, .write = phys_write, .zero = phys_zero, .put = phys_put, .get = phys_get };
+    return (QkPhys){ .ctx = r,
+                     .read = phys_read,
+                     .write = phys_write,
+                     .zero = phys_zero,
+                     .put = phys_put,
+                     .get = phys_get,
+                     .sync_code = phys_sync_code };
 }
 
 static void test_frames(void) {
@@ -241,7 +260,19 @@ static void test_mmu_and_load(void) {
     uint64_t uroot = 0;
     CHECK(qk_mmu_new_root(&phys, &f, &uroot) == QK_MMU_OK, "uroot");
     QkStart st = {};
+    g_nsynced = 0;
     CHECK(qk_load(&img, uroot, FLOOR, &phys, &f, &st) == QK_LOAD_OK, "load");
+    // Every executable page, and no other, after the last write to it.
+    CHECK(g_nsynced == 2, "synced %zu pages, not the two of text", g_nsynced);
+    for (size_t i = 0; i < 2 && i < g_nsynced; ++i) {
+        uint64_t va = 0x10'0000 + i * QK_PAGE, pa = 0;
+        CHECK(qk_mmu_user_readable(uroot, va, &phys, &pa) && pa == g_synced[i].page, "synced the page mapped at 0x%llx",
+              (unsigned long long)va);
+        uint8_t now[QK_PAGE];
+        phys_get(&r, g_synced[i].page, now, QK_PAGE);
+        CHECK(memcmp(now, g_synced[i].held, QK_PAGE) == 0, "text written after it was synced");
+        CHECK(g_synced[i].held[0] == 0xaa, "synced before the text was there");
+    }
     CHECK(st.pc == 0x10'0010 && st.sp == FLOOR, "start");
     uint8_t got[5000] = {};
     CHECK(qk_mmu_copy_from_user(uroot, 0x10'0000, got, 5000, &phys) && memcmp(got, code, 5000) == 0, "code bytes");
@@ -361,6 +392,34 @@ static void test_sched_and_sys(void) {
     CHECK(qk_sys_decode(QK_SYS_KILL, 2, 0, 0).kind == QK_CALL_KILL, "kill");
     CHECK(qk_sys_decode(QK_SYS_CLOSE, 1, 0, 0).kind == QK_CALL_CLOSE, "close");
     CHECK(qk_sys_decode(1000, 0, 0, 0).kind == QK_CALL_UNKNOWN, "unknown");
+
+    // A slot is 32 bits. Anything above them is refused, not cut off and obeyed.
+    static const struct {
+        uint64_t call;
+        bool a, b, c; // which arguments name a slot
+    } SLOTS[] = {
+        { QK_SYS_CALL, true, false, true },
+        { QK_SYS_TRY_RECV, true, false, false },
+        { QK_SYS_REPLY, true, false, true },
+        { QK_SYS_SIGNAL_RAISE, true, false, false },
+        { QK_SYS_WS_WATCH, true, true, false },
+        { QK_SYS_WS_UNWATCH, true, false, false },
+        { QK_SYS_WS_WAIT, true, false, false },
+    };
+    static constexpr uint64_t HIGH = (1ULL << 32) | 1u;
+    for (size_t i = 0; i < sizeof(SLOTS) / sizeof(SLOTS[0]); ++i) {
+        uint64_t n = SLOTS[i].call;
+        enum QkCallKind fits = qk_sys_decode(n, 1, 1, 1).kind;
+        CHECK(fits != QK_CALL_UNKNOWN, "call %llu decodes", (unsigned long long)n);
+        CHECK(qk_sys_decode(n, UINT32_MAX, UINT32_MAX, UINT32_MAX).kind == fits, "call %llu takes 32 bits",
+              (unsigned long long)n);
+        CHECK(qk_sys_decode(n, HIGH, 1, 1).kind == (SLOTS[i].a ? QK_CALL_UNKNOWN : fits), "call %llu, first argument",
+              (unsigned long long)n);
+        CHECK(qk_sys_decode(n, 1, HIGH, 1).kind == (SLOTS[i].b ? QK_CALL_UNKNOWN : fits), "call %llu, second argument",
+              (unsigned long long)n);
+        CHECK(qk_sys_decode(n, 1, 1, HIGH).kind == (SLOTS[i].c ? QK_CALL_UNKNOWN : fits), "call %llu, third argument",
+              (unsigned long long)n);
+    }
 
 #if defined(QK_MMU_RISCV64)
     CHECK(qk_arch_classify_trap(8) == QK_TRAP_CALL, "rv64 ecall");

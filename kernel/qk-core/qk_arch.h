@@ -28,6 +28,9 @@ uint64_t qk_arch_map_devices(uint64_t kernel_root, const QkPhys *phys, QkFrames 
 void qk_arch_enable_mmu(uint64_t root);
 void qk_arch_switch_root(uint64_t root);
 void qk_arch_flush_tlb(void);
+// Makes a page the kernel has just written, at this address, fit for a program to run
+// from at whatever address it is mapped: data written out, stale instructions gone.
+void qk_arch_sync_code(uint64_t page);
 
 uint64_t qk_arch_counter_hz(void);
 void qk_arch_init_irq(void);

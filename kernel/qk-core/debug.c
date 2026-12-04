@@ -5,7 +5,9 @@
 #include "qk_arch.h"
 #include "qk_debug.h"
 
-uint64_t qk_debug_sys_write(uint64_t root, const char *dom_name, uint64_t ptr, uint64_t len, const QkPhys *phys) {
+uint64_t qk_debug_sys_write(uint64_t root, const char *dom_name, uint64_t slices, uint64_t ptr, uint64_t len,
+                            const QkPhys *phys) {
+    if (ptr == 0 && len == QK_DEBUG_SLICES) return slices;
     if (len > QK_DEBUG_MAX) return QK_REFUSED;
     uint8_t buf[QK_DEBUG_MAX];
     size_t n = (size_t)len;

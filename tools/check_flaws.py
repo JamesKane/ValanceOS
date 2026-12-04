@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
-"""Verifies that all 86 seeded flaws in the kernel core and in vcore's sessions are
+"""Verifies that all 89 seeded flaws in the kernel core and in vcore's sessions are
 caught by test_domains, test_ipc, test_lease and test_session, without cluttering
 production C sources with flaw hooks. Mutates isolated copies in a temporary directory
 and never edits the working tree. Run from the repository root.
@@ -241,7 +241,7 @@ FLAWS = [
          "        return QK_IPC_STALE;"),
     ]),
 
-    # ---- lease.c (17) -------------------------------------------------------
+    # ---- lease.c (20) -------------------------------------------------------
     ("NoTlbWait", "lease", "kernel/qk-core/lease.c", [
         ("g->windows[w].state = QK_DEP_STOPPING;",
          "g->windows[w].state = QK_DEP_GONE;"),
@@ -286,6 +286,19 @@ FLAWS = [
          "    if (g->streams[s].state != QK_DEP_LIVE) return QK_LE_DEAD;",
          "if (s >= QK_MAX_STREAMS || m >= QK_MAX_MEMS) return QK_LE_DEAD;\n"
          "    /* LendToDeadStream */"),
+    ]),
+    # The names AnyoneEnds, AnyoneReleases and AnyoneAcksClear are those of the sibling
+    # Cortland (BSD-3-Clause, X.14).
+    ("AnyoneEnds", "lease", "kernel/qk-core/lease.c", [
+        ("if (g->leases[l].provider != by) return QK_LE_NOT_PROVIDER;\n    if (g->leases[l].state != QK_LS_HELD) return",
+         "(void)by;\n    if (g->leases[l].state != QK_LS_HELD) return"),
+    ]),
+    ("AnyoneReleases", "lease", "kernel/qk-core/lease.c", [
+        ("if (g->leases[l].holder != by) return QK_LE_NOT_PROVIDER;", "(void)by;"),
+    ]),
+    ("AnyoneAcksClear", "lease", "kernel/qk-core/lease.c", [
+        ("if (g->leases[l].provider != by) return QK_LE_NOT_PROVIDER;\n    if (g->leases[l].state != QK_LS_CLEAR) return",
+         "(void)by;\n    if (g->leases[l].state != QK_LS_CLEAR) return"),
     ]),
     ("ForcePeer", "lease", "kernel/qk-core/lease.c", [
         ("if (g->peers[p].state == QK_DEP_STOPPING &&\n"

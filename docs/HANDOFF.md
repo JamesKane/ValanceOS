@@ -1,7 +1,7 @@
 # Handoff
 
-Written 2026-12-03, with the change that marks creations on the wire (V-39, V-40), which
-follows commit `25129bc`. Read this
+Written 2026-12-03, with the change that fixes what a comparison with `../cortland` found
+in the kernel and its tests, which follows commit `e942a54`. Read this
 first, then `docs/kernel/09-qk.md`. This describes one moment: if it disagrees with the
 code or `git log`, they win.
 
@@ -39,8 +39,11 @@ Since the rewrite the tree was reviewed end to end. What that changed, in order:
 - `7159385`: the session state-space search, and the fix for what it found. `destroy` and
   `fail`, refused for a full queue, had already changed the session.
 - `25129bc`: overflow keeps what makes or ends an object (V-38).
-- The commit that carries this note: the header marks creations, and a request on a
-  refused object gets the creation's reason (V-39, V-40). The wire format changed.
+- `e942a54`: the header marks creations, and a request on a refused object gets the
+  creation's reason (V-39, V-40). The wire format changed.
+- The commit that carries this note: loaded text is synced for instruction fetch, slot
+  arguments above 32 bits are refused, leases refuse the wrong domain under test, the
+  register probes go by the kernel's count of slices, and the release kernels boot.
 
 ## Check it still works
 
@@ -52,10 +55,9 @@ From the repository root, before changing anything:
     make test-boot-rv64    # -> wrong: 0
     make test-kernel-rv64  # -> wrong: 0 in S-mode
 
-**Measured** on 2026-12-03: all five passed at `304ecf9`. With the IPC and session
-searches, `make test` passes: domains 9 of 9 seeded flaws, IPC 26 of 26, leases 17 of 17,
-sessions 34 of 34, `machc` 43 descriptions refused for the right reason plus 10 malformed
-and 1 sound. Neither search changed kernel source, so the QEMU runs weren't repeated. The
+**Measured** on 2026-12-03, with this note's change: all five pass. `make test` has
+domains 9 of 9 seeded flaws, IPC 26 of 26, leases 20 of 20, sessions 34 of 34, `machc` 43
+descriptions refused for the right reason plus 10 malformed and 1 sound. The
 firmware is `/usr/share/edk2/aarch64/QEMU_EFI.fd`, and for RISC-V
 `/usr/share/edk2/riscv/RISCV_VIRT_CODE.qcow2` with its `VARS` file.
 
@@ -110,6 +112,8 @@ Smaller, and open:
 
 ## Waiting on the owner
 
+- **Open: a watch outlives the move of its capability** (V-41). **Measured.** A sleeper
+  can be left for good. The default is to end the watch with one last wake.
 - **Open: two peers that each hold a refusal stop for good** (V-40). **Measured.** It
   takes both sides refusing while their queues are full. Not designed; `14`, known gaps.
 - **Open: a creation under a destroyed object** is discarded with no notice (V-39). The
@@ -161,7 +165,8 @@ All are in `docs/14-decisions.md`.
 - **Soak timing work with every host core busy.** Idle runs hid a flaw that failed 16 of
   30 runs under load. For example:
   `for i in $(seq $(nproc)); do (while :; do :; done) & done`, and kill them afterwards.
-- **A guest can't tell a host stall from a preemption.** Use the kernel's own counts.
+- **A guest can't tell a host stall from a preemption.** Use the kernel's own counts. Two
+  probes still didn't, until a loaded soak failed them.
 - **Firmware hides setup code.** `qk-debug` / `qk-rv64-debug` (`QK_DEBUG`, built via
   `kernel/qk-arch-*/debug.c` and used by `kernel/run.py`) spoil firmware-initialized state
   before kernel init. Add to `qk_arch_debug_spoil_irq` when the kernel takes over anything
@@ -169,14 +174,20 @@ All are in `docs/14-decisions.md`.
 - **WaitSet wakes are edges.** Take with `try_recv` until there is nothing.
 - **Close a dying domain's capabilities before its table is wiped.** `qk_ipc_reap` does
   both in order. Calling `qk_domains_advance` alone loses the sender counts.
-- **Update both `WANT` lists in `kernel/run.py`, `machine/virt.mach` and
-  `machine/virt_rv64.mach` together** when adding a
-  probe. Numbers in `user/probe/probe.c`'s `unknown_call` list must stay unused calls.
+- **Update both `WANT` lists in `kernel/run.py`, `machine/virt.mach`,
+  `machine/virt_rv64.mach`, and `SPIN_SLOT` and `CALL_SPIN_SLOT` in `probe.c` together**
+  when adding a probe. In a release boot root kills those two by slot. Numbers in `user/probe/probe.c`'s `unknown_call` list must stay unused calls.
 - **gcc here has no libasan.** Sanitizer runs use `/usr/bin/clang`, and `vcore`'s limits
   test needs `ASAN_OPTIONS=allocator_may_return_null=1`.
 
 ## Known soft spots
 
+- **Seen once:** with every host core busy, RISC-V's `panic_after_paging` printed its
+  panic and QEMU exited 0. 63 further boots of it, with and without this note's change,
+  all exited 3. **From reading the code:** the debug exit writes QEMU's test finisher and
+  goes on to ask SBI for a shutdown, and the second may win.
+- An SError from a program panics the kernel (`14`, known gaps).
+- The cache maintenance after loading has run on no hardware.
 - RISC-V has no `WFI` probe, and its timebase is a constant 10 MHz in `arch.c`.
 - The session search's peers are honest. `tests/session.rs`'s lying peer and multi-cell
   messages went with the Rust, and nothing replaced them.

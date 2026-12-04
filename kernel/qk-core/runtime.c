@@ -144,6 +144,11 @@ static void ram_get(void *ctx, uint64_t at, uint8_t *out, size_t len) {
     memcpy(out, (const void *)(uintptr_t)at, len);
 }
 
+static void ram_sync_code(void *ctx, uint64_t page) {
+    (void)ctx;
+    qk_arch_sync_code(page);
+}
+
 static const QkPhys RAM = {
     .ctx = nullptr,
     .read = ram_read,
@@ -151,6 +156,7 @@ static const QkPhys RAM = {
     .zero = ram_zero,
     .put = ram_put,
     .get = ram_get,
+    .sync_code = ram_sync_code,
 };
 
 static void hal_win_map(void *ctx, uint8_t w) {
@@ -283,7 +289,8 @@ bool qk_rt_on_syscall(uint64_t num, uint64_t a, uint64_t b, uint64_t c,
         g_outcome = (End){ END_EXIT, nullptr, call.a };
         return false;
     case QK_CALL_DEBUG:
-        result = qk_debug_sys_write(g_rt[g_cur_dom].root, g_rt[g_cur_dom].name, call.a, call.b, &RAM);
+        result = qk_debug_sys_write(g_rt[g_cur_dom].root, g_rt[g_cur_dom].name, g_rt[g_cur_dom].slices, call.a,
+                                    call.b, &RAM);
         break;
     case QK_CALL_KILL:
         if (call.a < QK_MAX_SLOTS) {
