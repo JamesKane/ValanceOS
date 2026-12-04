@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
-"""Verifies that all 78 seeded flaws in the kernel core and in vcore's sessions are
+"""Verifies that all 86 seeded flaws in the kernel core and in vcore's sessions are
 caught by test_domains, test_ipc, test_lease and test_session, without cluttering
 production C sources with flaw hooks. Mutates isolated copies in a temporary directory
 and never edits the working tree. Run from the repository root.
@@ -27,9 +27,9 @@ CC = shlex.split(os.environ.get("HOST_CC", "gcc"))
 CFLAGS = [f for f in shlex.split(os.environ.get("HOST_CFLAGS", "-std=c23 -O2"))
           if f != "-Werror" and not f.startswith("-Werror=")]
 LDFLAGS = shlex.split(os.environ.get("HOST_LDFLAGS", ""))
-# Under the sanitizers the ipc search takes about 35 s and the session search about 80 s,
-# and a missed flaw runs all of it.
-TIMEOUT_S = 180
+# Under the sanitizers the ipc search takes about 35 s and the session search about 100 s
+# alone, and several times that with a mutant on every core. A missed flaw runs all of it.
+TIMEOUT_S = 600
 
 # Each suite's objects, as in the Makefile's TEST_*_SRCS.
 SUITES = {
@@ -318,23 +318,23 @@ FLAWS = [
          "case QK_LS_CLEAR:\n        /* ProviderBlocks */"),
     ]),
 
-    # ---- session.c (26) -----------------------------------------------------
+    # ---- session.c (34) -----------------------------------------------------
     ("ReuseIds", "session", "lib/vcore/session.c", [
         ("    remove_object(s, idx);\n    return e;\n}",
          "    remove_object(s, idx);\n    s->next_id = id;\n    return e;\n}"),
     ]),
     ("DestroyedIsFatal", "session", "lib/vcore/session.c", [
-        ("            if (deliver) break;",
+        ("            if (deliver) {\n                s->announced = made;",
          "            if (!find_object(s, id, &idx)) return err_closed(session_close(s, VC_VIOL_ID));\n"
-         "            if (deliver) break;"),
+         "            if (deliver) {\n                s->announced = made;"),
     ]),
     ("NoGoneAnswer", "session", "lib/vcore/session.c", [
         ("            if (h.call != 0) {\n                e = vc_session_reply(",
          "            if (false) {\n                e = vc_session_reply("),
     ]),
     ("FailedAcceptsRequests", "session", "lib/vcore/session.c", [
-        ("                if (s->objects[idx].has_failed) {\n                    uint32_t st",
-         "                if (false) {\n                    uint32_t st"),
+        ("                if (s->objects[idx].has_failed) {\n                    status = failed_status",
+         "                if (false) {\n                    status = failed_status"),
     ]),
     ("StateGrows", "session", "lib/vcore/session.c", [
         ("if (find_queued(s, VC_CLASS_STATE, object, opcode, key, &slot)) {",
@@ -423,11 +423,12 @@ FLAWS = [
          "    return enqueue2(s, VC_ENT_RELIABLE,"),
     ]),
     ("DestroyedStillHears", "session", "lib/vcore/session.c", [
-        ("            if (deliver) break;",
-         "            if (deliver || (s->side == VC_SIDE_CLIENT && !find_object(s, id, &idx))) break;"),
+        ("            if (deliver) {\n                s->announced = made;",
+         "            if (!deliver && s->side == VC_SIDE_CLIENT && !find_object(s, id, &idx)) break;\n"
+         "            if (deliver) {\n                s->announced = made;"),
     ]),
     ("FailureUnsent", "session", "lib/vcore/session.c", [
-        ("    e = notify_failed(s, id, reason);\n    if (e.kind != VC_OK) return e;",
+        ("    e = notify_failed(s, VC_ENT_RELIABLE, id, reason);\n    if (e.kind != VC_OK) return e;",
          "    if (e.kind != VC_OK) return e;"),
     ]),
     # What makes or ends an object, as a service queues it (V-38).
@@ -452,8 +453,39 @@ FLAWS = [
     ]),
     # Only a service that refuses for quota shows this one.
     ("QuotaForgetsId", "session", "lib/vcore/session.c", [
-        ("    s->peer_high = id;\n    return insert_object(s, id);",
-         "    e = insert_object(s, id);\n    if (e.kind == VC_OK) s->peer_high = id;\n    return e;"),
+        ("    s->announced = 0;\n    return insert_object(s, id);",
+         "    s->announced = 0;\n    e = insert_object(s, id);\n    if (e.kind != VC_OK) s->peer_high = id - 2;\n    return e;"),
+    ]),
+    # The creation mark (V-39), and the refusal and its reason (V-40).
+    ("DiscardForgetsId", "session", "lib/vcore/session.c", [
+        ("            if (h.creates) s->peer_high = made;", "            if (false) s->peer_high = made;"),
+        ("            if (deliver) {\n                s->announced = made;",
+         "            if (deliver) {\n                if (h.creates) s->peer_high = made;\n                s->announced = made;"),
+    ]),
+    ("MarkNeverSet", "session", "lib/vcore/session.c", [
+        ("    s->slots[s->order_ring[(s->order_head + s->order_len - 1) % s->total_slots]].bytes[22] |= VC_WIRE_CREATES;\n", ""),
+    ]),
+    ("OrphanNeverTold", "session", "lib/vcore/session.c", [
+        ("                    if (h.creates) {\n                        s->refusal_id = made;",
+         "                    if (false) {\n                        s->refusal_id = made;"),
+    ]),
+    ("GoneNotSwapped", "session", "lib/vcore/session.c", [
+        ("if (status == VC_STATUS_GONE && find_object(s, h.object, &idx) && s->objects[idx].has_failed) {",
+         "if (false && find_object(s, h.object, &idx)) {"),
+    ]),
+    ("RefusalDroppable", "session", "lib/vcore/session.c", [
+        ("    if (notify_failed(s, VC_ENT_LIFETIME, s->refusal_id, s->refusal_reason).kind == VC_OK) s->refusal_id = 0;",
+         "    if (notify_failed(s, VC_ENT_RELIABLE, s->refusal_id, s->refusal_reason).kind == VC_OK) s->refusal_id = 0;"),
+    ]),
+    ("ReadsPastRefusal", "session", "lib/vcore/session.c", [
+        ("        if (s->refusal_id != 0) return err_ok();\n", ""),
+    ]),
+    ("HeldRefusalOutlivesOverflow", "session", "lib/vcore/session.c", [
+        ("    // Dropping makes room as sending does, and nothing else may come along to send.\n    send_refusal(s);\n", ""),
+    ]),
+    ("HeldRefusalForgotten", "session", "lib/vcore/session.c", [
+        ("        s->free_stack[s->free_len++] = slot;\n        send_refusal(s);",
+         "        s->free_stack[s->free_len++] = slot;\n        s->refusal_id = 0;"),
     ]),
 ]
 

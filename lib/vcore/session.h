@@ -110,6 +110,9 @@ typedef struct {
     size_t pending_len;
     size_t pending_cap;
     uint16_t owed;
+    uint64_t announced;  // the ID the creation just delivered makes, until it's adopted
+    uint64_t refusal_id; // a refusal waiting for room: nothing more is read until it's queued
+    uint16_t refusal_reason;
 
     VcEntry *slots;
     size_t total_slots;
@@ -137,8 +140,12 @@ typedef void (*VcCombineFn)(uint8_t *dst, const uint8_t *src, size_t len);
 bool vc_session_init(VcSession *s, enum VcSide side, VcLimits limits, VcCells ring);
 void vc_session_free(VcSession *s);
 
-// A creation and a destructor are never dropped by overflow. With no room, both are
-// refused with VC_ERR_WOULD_BLOCK and nothing changes (CDS 6.15, V-38).
+// A creation, a destructor and a refusal are never dropped by overflow (CDS 6.15, V-38,
+// V-40). With no room, create and destroy are refused with VC_ERR_WOULD_BLOCK and nothing
+// changes. A refusal is held instead, and vc_session_next reads nothing until a flush has
+// made room for it, so no later request is answered before it.
+//
+// vc_session_adopt takes only the ID of the creation vc_session_next last delivered.
 VcErr vc_session_create(VcSession *s, uint64_t parent, uint16_t opcode,
                         const uint32_t *refs, size_t refs_len,
                         const uint8_t *body, size_t body_len, uint64_t *out_id);

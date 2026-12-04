@@ -75,20 +75,26 @@ Each row is an assumption that made sense in 1972, what it costs now, and what r
 
   | Shape | What's in it | States |
   |---|---|---|
-  | `deep` | Overflow, Reset, calls and failure on one object | 47,399 |
+  | `deep` | Overflow, Reset, calls and failure on one object | 47,528 |
   | `merge` | State and Accumulate sharing a slot | 2,621 |
   | `client` | A client that fills its own queue, over two objects | 33,193 |
   | `wide` | Races between two objects | 375,045 |
-  | `quota` | A service that refuses what a client created | 2,917 |
+  | `quota` | A service that refuses what a client created, while its queue fills and overflows | 116,019 |
   | `service` | A service that creates and destroys objects while its queue fills | 89,802 |
+  | `nested` | An object made under one the service fails | 18,030 |
+  | `orphan` | An object made under one the service destroys | 3,014 |
 
   The `service` shape found that overflow dropped the announcement of an object a service had made, so the client never heard of it. Overflow now keeps creations and destructors, and one with no room is refused with `WOULD_BLOCK` (V-38).
 
-  The search catches all 26 seeded flaws. Every state reached is also audited: the sessions as the code left them and as rebuilt from the state's bytes must have the same future. The run takes about 11 seconds and under 150 MB here, and about 80 seconds and 230 MB under AddressSanitizer and UBSan with clang.
+  Three later shapes found two more defects. A creation under an object the receiver had just failed or destroyed was discarded without its ID being counted, and a later message on it closed the session. A header bit now marks creations (V-39). A call in flight to a refused object was answered `Gone`, not with the creation's reason, which the creator now puts there itself (V-40).
 
-  **What it doesn't cover.** Peers are honest and every message is one cell. No message carries a CapRef, so releasing the refs of a discarded message (CDS 6.11) never runs. There's one State key. Objects are made only on the root, the client has room for every object the service makes, only calls the service's objects and never sends to them one way, and only the service fails objects. The shapes aren't a product.
+  The search also found a defect in V-40's first form: overflow, which frees places without sending anything, left a held refusal unqueued and the session reading nothing for good.
 
-  **Properties no seeded flaw has fired,** so nothing shows that they can: those on slots, queue counts and the object table; a queue that never drains; messages that were never sent arriving at either side; a service that loses an object, can't adopt one, can't send a refusal or has no place for a reply it owes; State going backwards; Accumulate delivering too much; and the coverage checks.
+  The search catches all 34 seeded flaws. Every state reached is also audited: the sessions as the code left them and as rebuilt from the state's bytes must have the same future. The run takes about 15 seconds and about 150 MB here, and about 110 seconds and 260 MB under AddressSanitizer and UBSan with clang.
+
+  **What it doesn't cover.** Peers are honest and every message is one cell. No message carries a CapRef, so releasing the refs of a discarded message (CDS 6.11) never runs. There's one State key. Only the client makes an object under another, one level deep, the client has room for every object the service makes, and only the service fails objects. Only the service refuses, so two sides holding a refusal at once isn't searched, and they can stop for good ([14](14-decisions.md)). What a forged creation does is held by scripted cases in `test_vcore.c`, outside the seeded-flaw check; each of their guards was removed once and a case failed. The shapes aren't a product.
+
+  **Properties no seeded flaw has fired,** so nothing shows that they can: those on slots, queue counts and the object table; a queue that never drains; messages that were never sent arriving at either side; a creation arriving twice, under the wrong object or under a failed one, or discarded for no reason; a service that loses an object, can't adopt one, can't send a refusal or has no place for a reply it owes; State going backwards; Accumulate delivering too much; and the coverage checks.
 
 ## The one wait
 

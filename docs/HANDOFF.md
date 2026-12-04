@@ -1,7 +1,7 @@
 # Handoff
 
-Written 2026-12-03, with the change that keeps creations and destructors through overflow
-(V-38), which follows commit `7159385`. Read this
+Written 2026-12-03, with the change that marks creations on the wire (V-39, V-40), which
+follows commit `25129bc`. Read this
 first, then `docs/kernel/09-qk.md`. This describes one moment: if it disagrees with the
 code or `git log`, they win.
 
@@ -38,7 +38,9 @@ Since the rewrite the tree was reviewed end to end. What that changed, in order:
 - `839dea5`: the IPC state-space search. No kernel source changed.
 - `7159385`: the session state-space search, and the fix for what it found. `destroy` and
   `fail`, refused for a full queue, had already changed the session.
-- The commit that carries this note: overflow keeps what makes or ends an object (V-38).
+- `25129bc`: overflow keeps what makes or ends an object (V-38).
+- The commit that carries this note: the header marks creations, and a request on a
+  refused object gets the creation's reason (V-39, V-40). The wire format changed.
 
 ## Check it still works
 
@@ -52,7 +54,7 @@ From the repository root, before changing anything:
 
 **Measured** on 2026-12-03: all five passed at `304ecf9`. With the IPC and session
 searches, `make test` passes: domains 9 of 9 seeded flaws, IPC 26 of 26, leases 17 of 17,
-sessions 26 of 26, `machc` 43 descriptions refused for the right reason plus 10 malformed
+sessions 34 of 34, `machc` 43 descriptions refused for the right reason plus 10 malformed
 and 1 sound. Neither search changed kernel source, so the QEMU runs weren't repeated. The
 firmware is `/usr/share/edk2/aarch64/QEMU_EFI.fd`, and for RISC-V
 `/usr/share/edk2/riscv/RISCV_VIRT_CODE.qcow2` with its `VARS` file.
@@ -108,11 +110,10 @@ Smaller, and open:
 
 ## Waiting on the owner
 
-- **Open: a creation under an object that has failed or been destroyed at the receiver.**
-  **Measured,** both: the receiver discards it without counting its ID, and a later
-  destructor for the child closes the session. Suggested: the header marks a creation, which changes the wire.
-- **Open: CDS 6.10.** **Measured:** a call in flight to a refused object is answered
-  `Gone`, not with the creation's reason. A suggested way is in `14`, known gaps.
+- **Open: two peers that each hold a refusal stop for good** (V-40). **Measured.** It
+  takes both sides refusing while their queues are full. Not designed; `14`, known gaps.
+- **Open: a creation under a destroyed object** is discarded with no notice (V-39). The
+  default stands unless a reason constant is wanted on the wire.
 - **V-30, V-36, open:** raised by two rulings of 2026-12-03: no POSIX layer, with a native
   C toolchain in its place (V-29, O-5 revised), and no Mesa, with a Vulkan-compliant GPU stack
   written from scratch (V-31, V-35). Open are what C library the toolchain ships, and

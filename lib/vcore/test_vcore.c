@@ -210,7 +210,77 @@ static void test_limits(void) {
     CHECK(!vc_timers_set(&t, 1, 0, 1, &id), "and none can be set");
 }
 
+// A creation as a peer might forge it: `lead` is the ID it claims to make.
+static enum VcViolation forged_with(uint64_t parent, uint64_t lead, uint32_t size, uint8_t cls, uint16_t opcode, uint64_t call) {
+    MemRing c2s = { .cap = 16 }, s2c = { .cap = 16 };
+    PairEnd se = { .tx = &s2c, .rx = &c2s };
+    VcCells sc = { .ctx = &se, .capacity = ring_cap, .room = ring_room, .push = ring_push, .pop = ring_pop };
+    VcLimits lim = { .max_message = 64, .reliable = 2, .coalesced = 1, .calls = 1, .objects = 4 };
+    VcSession s = {};
+    CHECK(vc_session_init(&s, VC_SIDE_SERVICE, lim, sc), "init");
+    // ID 2 is made honestly first, so that it's spent.
+    uint8_t b[VC_CELL_BYTES] = {};
+    VcHeader h = { .object = 0, .size = VC_HEADER_BYTES + 8, .opcode = 1, .cls = VC_CLASS_RELIABLE, .creates = true };
+    vc_header_encode(&h, b);
+    b[VC_HEADER_BYTES] = 2;
+    c2s.cells[0] = vc_pack_cell(b, VC_CELL_BYTES);
+    c2s.len = 1;
+    VcEvent ev = {};
+    CHECK(vc_session_next(&s, &ev).kind == VC_OK && ev.kind == VC_EV_REQUEST, "honest creation");
+    CHECK(vc_session_adopt(&s, 2).kind == VC_OK, "adopted");
+
+    h.object = parent;
+    h.size = size;
+    h.opcode = opcode;
+    h.call = call;
+    vc_header_encode(&h, b);
+    b[22] = cls;
+    for (size_t i = 0; i < 8; ++i) b[VC_HEADER_BYTES + i] = (uint8_t)(lead >> (i * 8));
+    c2s.cells[c2s.head] = vc_pack_cell(b, VC_CELL_BYTES);
+    c2s.len = 1;
+    VcErr e = vc_session_next(&s, &ev);
+    enum VcViolation v = e.kind == VC_ERR_CLOSED ? e.violation : VC_VIOL_NONE;
+    vc_session_free(&s);
+    return v;
+}
+
+static enum VcViolation forged(uint64_t parent, uint64_t lead, uint32_t size, uint8_t cls, uint16_t opcode) {
+    return forged_with(parent, lead, size, cls, opcode, 0);
+}
+
+static enum VcViolation forged_call(uint64_t call) { return forged_with(0, 4, 32, VC_WIRE_CREATES, 1, call); }
+
+// The creation mark (V-39). The search's peers are honest, so none of this is in it.
+static void test_forged_creations(void) {
+    uint8_t mark = VC_WIRE_CREATES;
+    CHECK(forged(0, 4, 32, mark, 1) == VC_VIOL_NONE, "a sound one is taken");
+    CHECK(forged(0, 2, 32, mark, 1) == VC_VIOL_ID, "an ID used twice");
+    CHECK(forged(0, 5, 32, mark, 1) == VC_VIOL_ID, "an ID of the wrong side's");
+    CHECK(forged(0, 0, 32, mark, 1) == VC_VIOL_ID, "the root, made");
+    CHECK(forged(4, 4, 32, mark, 1) == VC_VIOL_ID, "made under itself");
+    CHECK(forged(0, 4, 31, mark, 1) == VC_VIOL_INVALID, "no room for an ID");
+    CHECK(forged(0, 4, 32, (uint8_t)(mark | VC_CLASS_STATE), 1) == VC_VIOL_FRAME, "a State message that makes");
+    // Aimed at object 2, which is there: unmarked, each of these would be taken.
+    CHECK(forged(2, 4, 32, mark, VC_OP_DESTROY) == VC_VIOL_INVALID, "a destructor that makes");
+    CHECK(forged(2, 4, 32, mark, VC_OP_FAILED) == VC_VIOL_INVALID, "a reserved opcode that makes");
+    CHECK(forged_call(7) == VC_VIOL_INVALID, "a creation that wants a reply");
+
+    // Only the ID just announced can be adopted.
+    MemRing a = { .cap = 16 }, z = { .cap = 16 };
+    PairEnd se = { .tx = &z, .rx = &a };
+    VcCells sc = { .ctx = &se, .capacity = ring_cap, .room = ring_room, .push = ring_push, .pop = ring_pop };
+    VcLimits lim = { .max_message = 64, .reliable = 2, .coalesced = 1, .calls = 1, .objects = 4 };
+    VcSession s = {};
+    CHECK(vc_session_init(&s, VC_SIDE_SERVICE, lim, sc), "init");
+    CHECK(vc_session_adopt(&s, 2).kind == VC_ERR_CLOSED, "nothing was announced");
+    vc_session_free(&s);
+    VcLimits none = lim;
+    none.reliable = 0;
+    CHECK(!vc_session_init(&s, VC_SIDE_SERVICE, none, sc), "no place for a refusal");
+}
+
 int main(void) {
+    test_forged_creations();
     test_limits();
     test_deposits();
     test_timers();

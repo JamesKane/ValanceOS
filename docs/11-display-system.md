@@ -19,6 +19,7 @@ CDS is Valance's desktop shell layer. It is ported whole, because it is the most
 | 10.8, 16.1 | Notes added | Only a parent can kill a domain |
 | 6.21 to 6.28 | Note added | §6 is promoted to the whole system ([01](01-architecture.md)) |
 | 6.15 | Note added | Overflow never drops what makes or ends an object (V-38) |
+| §6 header, 6.10 | Creation mark and a note | A receiver has to know a creation it discards (V-39), and a refused one's reason has to reach its requests (V-40) |
 | 8.28 | Overridden | The owner replaced Mesa with a first-party GPU stack on 2026-12-03 (V-31) |
 | 17.7, 17.8 | New clauses | No terminal protocols ([08](08-command-environment.md)) |
 | 17.6 | Note added | `winit` and `wgpu` aren't first-party dependencies. Since O-5 was revised they can't be guest ports either: see [12](12-toolchain.md) |
@@ -303,7 +304,7 @@ struct Header {   // 24 bytes, little-endian
     call:   u64,  // reply correlation; 0 = no reply expected
     size:   u32,  // total bytes including header
     opcode: u16,
-    class:  u8,   // Reliable, State, Accumulate (6.13)
+    class:  u8,   // Reliable, State, Accumulate (6.13). Bit 7: this makes an object
     refs:   u8,   // count of CapRefs, which lead the body
 }
 ```
@@ -316,7 +317,7 @@ struct Header {   // 24 bytes, little-endian
 
 - **6.8 Tier 1, object failure.** Anything a benign race, device loss, policy decision or client logic error can cause MUST fail only the object concerned, with a typed reason. A failed object accepts only its destructor.
 - **6.9 Tier 2, session violation.** The session MAY be closed only for corrupt Ring indices or framing, a type-invalid message, or an ID above the allocation high-water mark.
-- **6.10** Fallible calls MUST use replies. A new object's ID is usable at once, so requests pipeline. If creation fails, later requests on that ID fail with the same reason. *[Adapted: promise pipelining]*
+- **6.10** Fallible calls MUST use replies. A new object's ID is usable at once, so requests pipeline. If creation fails, later requests on that ID fail with the same reason. *[Adapted: promise pipelining]* *[Note: a message that creates sets bit 7 of the class byte, and the new ID leads its body after the CapRefs ([14](14-decisions.md), V-39, V-40).]*
 
 This resolves report conflict X-05: Flatland's "error closes the session" stays for corruption, and per-object failure covers everything else.
 

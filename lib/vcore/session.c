@@ -79,6 +79,8 @@ static uint16_t order_pop(VcSession *s) {
 bool vc_session_init(VcSession *s, enum VcSide side, VcLimits limits, VcCells ring) {
     *s = (VcSession){};
     if (limits.max_message > VC_MAX_MESSAGE || limits.max_message < VC_HEADER_BYTES) return false;
+    // A refusal waits for a Reliable place, so there has to be one.
+    if (limits.reliable == 0) return false;
     if (vc_cells_for(limits.max_message) > ring.capacity(ring.ctx)) return false;
 
     size_t total = (size_t)limits.reliable + (size_t)limits.coalesced + (size_t)limits.calls;
@@ -134,6 +136,8 @@ void vc_session_free(VcSession *s) {
     *s = (VcSession){};
 }
 
+static void send_refusal(VcSession *s);
+
 static VcErr session_overflow(VcSession *s) {
     if (s->side == VC_SIDE_CLIENT) return err_simple(VC_ERR_WOULD_BLOCK);
     s->reset_due = true;
@@ -148,6 +152,8 @@ static VcErr session_overflow(VcSession *s) {
             order_push(s, idx);
         }
     }
+    // Dropping makes room as sending does, and nothing else may come along to send.
+    send_refusal(s);
     return err_ok();
 }
 
@@ -239,6 +245,8 @@ VcErr vc_session_create(VcSession *s, uint64_t parent, uint16_t opcode,
         if (find_object(s, id, &idx)) remove_object(s, idx);
         return e;
     }
+    // A creation is never dropped or overflowed, so it's the entry queued last.
+    s->slots[s->order_ring[(s->order_head + s->order_len - 1) % s->total_slots]].bytes[22] |= VC_WIRE_CREATES;
     s->next_id += 2;
     if (out_id) *out_id = id;
     return err_ok();
@@ -247,21 +255,36 @@ VcErr vc_session_create(VcSession *s, uint64_t parent, uint16_t opcode,
 VcErr vc_session_adopt(VcSession *s, uint64_t id) {
     VcErr e = session_live(s);
     if (e.kind != VC_OK) return e;
-    if (is_mine(s, id) || id == 0 || id <= s->peer_high) {
+    // The ID was counted when its creation was read, whatever happens to it here.
+    if (id == 0 || id != s->announced) {
         return err_closed(session_close(s, VC_VIOL_ID));
     }
-    s->peer_high = id;
+    s->announced = 0;
     return insert_object(s, id);
 }
 
-static VcErr notify_failed(VcSession *s, uint64_t id, uint16_t reason) {
+static VcErr notify_failed(VcSession *s, enum VcEntryKind kind, uint64_t id, uint16_t reason) {
     uint8_t r[2] = { (uint8_t)reason, (uint8_t)(reason >> 8) };
-    return enqueue2(s, VC_ENT_RELIABLE, VC_CLASS_RELIABLE, id, VC_OP_FAILED, 0, 0,
+    return enqueue2(s, kind, VC_CLASS_RELIABLE, id, VC_OP_FAILED, 0, 0,
                     nullptr, 0, nullptr, 0, r, 2);
 }
 
+// Queues the refusal being held, if there is one and there's room.
+static void send_refusal(VcSession *s) {
+    if (s->refusal_id == 0) return;
+    if (notify_failed(s, VC_ENT_LIFETIME, s->refusal_id, s->refusal_reason).kind == VC_OK) s->refusal_id = 0;
+}
+
 VcErr vc_session_refuse(VcSession *s, uint64_t id, uint16_t reason) {
-    return notify_failed(s, id, reason);
+    VcErr e = session_live(s);
+    if (e.kind != VC_OK) return e;
+    if (id == 0 || is_mine(s, id)) return err_simple(VC_ERR_NOT_OWNER);
+    // One is held at most: nothing more is read, so nothing more can need refusing.
+    if (s->refusal_id != 0) return err_simple(VC_ERR_WOULD_BLOCK);
+    s->refusal_id = id;
+    s->refusal_reason = reason;
+    send_refusal(s);
+    return err_ok();
 }
 
 VcErr vc_session_fail(VcSession *s, uint64_t id, uint16_t reason) {
@@ -270,7 +293,7 @@ VcErr vc_session_fail(VcSession *s, uint64_t id, uint16_t reason) {
     size_t idx = 0;
     if (!find_object(s, id, &idx)) return err_simple(VC_ERR_GONE);
     // Refused for room, nothing has happened: the caller can ask again.
-    e = notify_failed(s, id, reason);
+    e = notify_failed(s, VC_ENT_RELIABLE, id, reason);
     if (e.kind != VC_OK) return e;
     s->objects[idx].has_failed = true;
     s->objects[idx].failed_reason = reason;
@@ -403,6 +426,7 @@ VcErr vc_session_flush(VcSession *s) {
             break;
         }
         s->free_stack[s->free_len++] = slot;
+        send_refusal(s);
     }
     if (s->reset_due) {
         uint8_t b[VC_HEADER_BYTES] = {};
@@ -418,6 +442,12 @@ VcErr vc_session_flush(VcSession *s) {
         }
     }
     return err_ok();
+}
+
+// The status a request on a failed object is answered with.
+static uint16_t failed_status(uint16_t reason) {
+    uint32_t st = (uint32_t)VC_STATUS_FAILED + (uint32_t)reason;
+    return st > UINT16_MAX ? UINT16_MAX : (uint16_t)st;
 }
 
 static enum VcViolation rx_fill(VcSession *s, bool *complete) {
@@ -460,6 +490,9 @@ VcErr vc_session_next(VcSession *s, VcEvent *out) {
             s->rx_done = false;
         }
         s->discarding = false;
+        s->announced = 0;
+        // A held refusal goes ahead of the answer to anything sent after what it refused.
+        if (s->refusal_id != 0) return err_ok();
         bool complete = false;
         enum VcViolation v = rx_fill(s, &complete);
         if (v != VC_VIOL_NONE) return err_closed(session_close(s, v));
@@ -470,6 +503,9 @@ VcErr vc_session_next(VcSession *s, VcEvent *out) {
         if (v != VC_VIOL_NONE) return err_closed(session_close(s, v));
 
         size_t body_len = (size_t)h.size - VC_HEADER_BYTES - (size_t)h.refs * 4;
+        if (h.creates && (h.opcode == VC_OP_DESTROY || h.opcode >= VC_OP_RESERVED)) {
+            return err_closed(session_close(s, VC_VIOL_INVALID));
+        }
         if (h.opcode == VC_OP_REPLY) {
             size_t found = s->pending_len;
             for (size_t i = 0; i < s->pending_len; ++i) {
@@ -506,6 +542,14 @@ VcErr vc_session_next(VcSession *s, VcEvent *out) {
             return err_closed(session_close(s, VC_VIOL_INVALID));
         } else {
             uint64_t id = h.object;
+            uint64_t made = 0;
+            if (h.creates) {
+                if (h.call != 0 || body_len < 8) return err_closed(session_close(s, VC_VIOL_INVALID));
+                const uint8_t *lead = s->rx + VC_HEADER_BYTES + (size_t)h.refs * 4;
+                for (size_t i = 0; i < 8; ++i) made |= (uint64_t)lead[i] << (i * 8);
+                // The root, 0, is never above the mark.
+                if (is_mine(s, made) || made <= s->peer_high) return err_closed(session_close(s, VC_VIOL_ID));
+            }
             if (id != 0) {
                 if (is_mine(s, id)) {
                     if (id >= s->next_id) return err_closed(session_close(s, VC_VIOL_ID));
@@ -517,18 +561,28 @@ VcErr vc_session_next(VcSession *s, VcEvent *out) {
                 if (s->owed >= s->limits.calls) return err_closed(session_close(s, VC_VIOL_INVALID));
                 ++s->owed;
             }
+            // The ID is spent from here, whether or not anyone is told of the object.
+            if (h.creates) s->peer_high = made;
             size_t idx = 0;
             uint16_t status = VC_STATUS_GONE;
             bool deliver = false;
             if (find_object(s, id, &idx)) {
                 if (s->objects[idx].has_failed) {
-                    uint32_t st = (uint32_t)VC_STATUS_FAILED + (uint32_t)s->objects[idx].failed_reason;
-                    status = st > UINT16_MAX ? UINT16_MAX : (uint16_t)st;
+                    status = failed_status(s->objects[idx].failed_reason);
+                    // What would have been made under it fails for the same reason (CDS 6.10).
+                    if (h.creates) {
+                        s->refusal_id = made;
+                        s->refusal_reason = s->objects[idx].failed_reason;
+                        send_refusal(s);
+                    }
                 } else {
                     deliver = true;
                 }
             }
-            if (deliver) break;
+            if (deliver) {
+                s->announced = made;
+                break;
+            }
             if (h.call != 0) {
                 e = vc_session_reply(s, id, h.call, status, nullptr, 0, nullptr, 0);
                 if (e.kind != VC_OK) return e;
@@ -545,10 +599,17 @@ VcErr vc_session_next(VcSession *s, VcEvent *out) {
     size_t body_len = (size_t)h.size - refs_end;
 
     if (h.opcode == VC_OP_REPLY) {
+        uint16_t status = (uint16_t)((uint16_t)body[0] | ((uint16_t)body[1] << 8));
+        // A peer that refused an object kept nothing of it, and can only say it isn't there.
+        // The reason is here, from the notice that came first (CDS 6.10, V-40).
+        size_t idx = 0;
+        if (status == VC_STATUS_GONE && find_object(s, h.object, &idx) && s->objects[idx].has_failed) {
+            status = failed_status(s->objects[idx].failed_reason);
+        }
         *out = (VcEvent){
             .kind = VC_EV_REPLY,
             .call = h.call,
-            .status_or_reason = (uint16_t)((uint16_t)body[0] | ((uint16_t)body[1] << 8)),
+            .status_or_reason = status,
             .refs = refs,
             .refs_len = (size_t)h.refs * 4,
             .body = body + 2,

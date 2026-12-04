@@ -29,14 +29,18 @@ void vc_header_encode(const VcHeader *h, uint8_t out[VC_HEADER_BYTES]) {
     put_u64(out + 8, h->call);
     put_u32(out + 16, h->size);
     put_u16(out + 20, h->opcode);
-    out[22] = (uint8_t)h->cls;
+    out[22] = (uint8_t)((uint8_t)h->cls | (h->creates ? VC_WIRE_CREATES : 0u));
     out[23] = h->refs;
 }
 
 enum VcViolation vc_header_decode(const uint8_t b[VC_HEADER_BYTES], uint32_t max_msg, VcHeader *out) {
     uint32_t size = get_u32(b + 16);
-    if (b[22] > (uint8_t)VC_CLASS_ACCUMULATE) return VC_VIOL_FRAME;
-    enum VcClass cls = (enum VcClass)b[22];
+    bool creates = (b[22] & VC_WIRE_CREATES) != 0;
+    uint8_t raw = (uint8_t)(b[22] & (uint8_t)~VC_WIRE_CREATES);
+    if (raw > (uint8_t)VC_CLASS_ACCUMULATE) return VC_VIOL_FRAME;
+    enum VcClass cls = (enum VcClass)raw;
+    // Only a Reliable message can make an object: the others may be replaced.
+    if (creates && cls != VC_CLASS_RELIABLE) return VC_VIOL_FRAME;
     uint8_t refs = b[23];
     if ((size_t)size < VC_HEADER_BYTES + (size_t)refs * 4 || size > max_msg) {
         return VC_VIOL_FRAME;
@@ -49,6 +53,7 @@ enum VcViolation vc_header_decode(const uint8_t b[VC_HEADER_BYTES], uint32_t max
             .opcode = get_u16(b + 20),
             .cls = cls,
             .refs = refs,
+            .creates = creates,
         };
     }
     return VC_VIOL_NONE;

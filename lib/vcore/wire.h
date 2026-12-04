@@ -19,6 +19,10 @@ static constexpr uint16_t VC_OP_RESET = 0xfffdu;
 static constexpr uint16_t VC_OP_FAILED = 0xfffeu;
 static constexpr uint16_t VC_OP_REPLY = 0xffffu;
 
+// Set in the class byte of a message that makes an object, whose ID leads the body after
+// the CapRefs. A receiver that discards one still knows the ID is spent (V-39).
+static constexpr uint8_t VC_WIRE_CREATES = 0x80u;
+
 enum VcClass : uint8_t {
     VC_CLASS_RELIABLE = 0,
     VC_CLASS_STATE = 1,
@@ -40,6 +44,7 @@ typedef struct {
     uint16_t opcode;
     enum VcClass cls;
     uint8_t refs;
+    bool creates;
 } VcHeader;
 
 void vc_header_encode(const VcHeader *h, uint8_t out[VC_HEADER_BYTES]);
